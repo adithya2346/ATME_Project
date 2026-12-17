@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Settings } from "lucide-react";
 import { AuthSession, V1Building, api } from "../lib/api";
+import { isAbortError } from "../lib/apiCore";
 import { PageHeader } from "../components/ui/Primitives";
 
 export interface SettingsPageProps {
@@ -11,7 +12,21 @@ export interface SettingsPageProps {
   onRefreshAll: () => Promise<void>;
 }
 
+function pickTariffForBuilding(
+  tariffs: Array<Record<string, unknown>>,
+  buildingId: string | undefined
+): Record<string, unknown> | undefined {
+  if (buildingId) {
+    const exact = tariffs.find((t) => t.building_id === buildingId);
+    if (exact) return exact;
+  }
+  return tariffs.find((t) => t.building_id === null || t.building_id === undefined) ?? tariffs[0];
+}
+
 export default function SettingsPage({ token, user, selectedBuilding, tariffs, onRefreshAll }: SettingsPageProps) {
+  const [loadedTariffs, setLoadedTariffs] = useState<Array<Record<string, unknown>>>(tariffs);
+  const [tariffLoaded, setTariffLoaded] = useState(false);
+  const [savingTariff, setSavingTariff] = useState(false);
   const [tariffType, setTariffType] = useState("flat");
   const [currency, setCurrency] = useState("INR");
   const [flatRate, setFlatRate] = useState(8.0);
@@ -22,6 +37,48 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
   const [generatedKey, setGeneratedKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const reqSeqRef = useRef(0);
+  const buildingId = selectedBuilding?.building_id;
+
+  useEffect(() => {
+    const ac = new AbortController();
+    const seq = ++reqSeqRef.current;
+    setTariffLoaded(false);
+    setErr(null);
+
+    api
+      .getTariffs(token, ac.signal)
+      .then((res) => {
+        if (ac.signal.aborted || reqSeqRef.current !== seq) return;
+        const rows = Array.isArray(res.tariffs) ? res.tariffs : [];
+        setLoadedTariffs(rows);
+        const match = pickTariffForBuilding(rows, buildingId);
+        if (match) {
+          setTariffType(String(match.tariff_type || "flat"));
+          setCurrency(String(match.currency || "INR"));
+          setFlatRate(Number(match.flat_rate_per_kwh ?? 8.0));
+          setPeakRate(Number(match.peak_rate_per_kwh ?? 11.0));
+          setOffpeakRate(Number(match.offpeak_rate_per_kwh ?? 6.0));
+          setCarbonFactor(Number(match.carbon_factor_kg_per_kwh ?? 0.71));
+        } else {
+          setTariffType("flat");
+          setCurrency("INR");
+          setFlatRate(8.0);
+          setPeakRate(11.0);
+          setOffpeakRate(6.0);
+          setCarbonFactor(0.71);
+        }
+        setTariffLoaded(true);
+      })
+      .catch((ex: unknown) => {
+        if (ac.signal.aborted || isAbortError(ex) || reqSeqRef.current !== seq) return;
+        setTariffLoaded(false);
+        setErr(`Failed to load saved tariff schedule: ${(ex as Error).message}`);
+      });
+
+    return () => ac.abort();
+  }, [token, buildingId]);
 
   return (
     <div className="space-y-6">
@@ -50,7 +107,9 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
             className="grid gap-3 sm:grid-cols-2 text-xs"
             onSubmit={async (e) => {
               e.preventDefault();
+              if (!tariffLoaded || savingTariff) return;
               setErr(null);
+              setSavingTariff(true);
               try {
                 await api.saveTariff(token, {
                   building_id: selectedBuilding?.building_id ?? null,
@@ -66,6 +125,8 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
                 await onRefreshAll();
               } catch (ex) {
                 setErr((ex as Error).message);
+              } finally {
+                setSavingTariff(false);
               }
             }}
           >
@@ -100,11 +161,17 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
                 </label>
               </>
             )}
-            <button type="submit" className="min-h-[38px] sm:col-span-2 rounded-xl bg-glow px-4 py-2 font-semibold text-black hover:opacity-90">
-              Save Tariff Schedule
+            <button
+              type="submit"
+              disabled={!tariffLoaded || savingTariff}
+              className="min-h-[38px] sm:col-span-2 rounded-xl bg-glow px-4 py-2 font-semibold text-black hover:opacity-90 disabled:opacity-40"
+            >
+              {savingTariff ? "Saving Tariff Schedule…" : "Save Tariff Schedule"}
             </button>
           </form>
-          <div className="text-[11px] text-muted-foreground">Active saved tariff rules: {tariffs.length}</div>
+          <div className="text-[11px] text-muted-foreground">
+            {!tariffLoaded && !err ? "Loading saved tariff schedule… · " : ""}Active saved tariff rules: {loadedTariffs.length}
+          </div>
         </section>
 
         <section aria-label="Organization Profile and API Keys" className="glass-panel rounded-2xl p-5 space-y-4">
