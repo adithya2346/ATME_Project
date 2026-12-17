@@ -6,7 +6,8 @@ import logging
 import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -16,6 +17,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from api.realtime_routes import (
+    get_runtime_services,
+    router as realtime_router,
+    shutdown_runtime_services,
+)
+from realtime.scheduler import DayAheadScheduler
 from recommend import config as recommend_config
 from recommend.engine import RecommendationDataError, generate_recommendations
 
@@ -165,7 +172,7 @@ class ErrorResponse(BaseModel):
 
 
 def _configured_cors_origins() -> list[str]:
-    raw = os.getenv("ENERGIX_CORS_ORIGINS", "")
+    raw = os.getenv("ENERGIX_ALLOWED_ORIGINS") or os.getenv("ENERGIX_CORS_ORIGINS", "")
     if raw.strip():
         origins = [item.strip() for item in raw.split(",") if item.strip()]
         if origins:
@@ -173,10 +180,24 @@ def _configured_cors_origins() -> list[str]:
     return list(DEFAULT_CORS_ORIGINS)
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Initialize SQLite storage cleanly and manage automatic scheduler & replay threads."""
+    cfg, storage, _ = get_runtime_services()
+    scheduler = DayAheadScheduler(storage, cfg)
+    scheduler.start()
+    try:
+        yield
+    finally:
+        scheduler.stop()
+        shutdown_runtime_services()
+
+
 app = FastAPI(
     title="ENERGIX AI API",
     description="AI-Based Energy Consumption Forecasting and Optimization Platform (API + Recommendations).",
-    version="0.1.0",
+    version="0.2.0",
+    lifespan=lifespan,
 )
 
 # Restrict CORS to configured local development origins by default (no wildcard '*').
@@ -184,9 +205,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_configured_cors_origins(),
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+app.include_router(realtime_router)
 
 
 @app.exception_handler(HTTPException)

@@ -653,3 +653,133 @@ def summarize_next_24h(future_df: pd.DataFrame) -> dict:
     summary["peak_timestamp"] = valid.loc[peak_idx, "timestamp"]
     summary["count"] = int(len(valid))
     return summary
+
+
+# ---------------------------------------------------------------------------
+# Real-time & Simulation Replay API helpers (Mode B and Mode C)
+# ---------------------------------------------------------------------------
+
+
+def _api_post(
+    path: str,
+    payload: dict | None = None,
+    *,
+    api_key: str | None = None,
+) -> tuple[object | None, str | None]:
+    """Perform a POST JSON request against the backend with optional X-API-Key."""
+    url = API_BASE_URL.rstrip("/") + path
+    headers = {"Content-Type": "application/json"}
+    if api_key and api_key.strip():
+        headers["X-API-Key"] = api_key.strip()
+    try:
+        response = requests.post(
+            url,
+            json=payload if payload is not None else {},
+            headers=headers,
+            timeout=max(REQUEST_TIMEOUT, 15.0),
+        )
+    except requests.exceptions.Timeout:
+        return None, f"POST {url} timed out."
+    except requests.exceptions.ConnectionError:
+        return None, f"Could not connect to the backend at {API_BASE_URL}."
+    except requests.exceptions.RequestException as exc:  # pragma: no cover - defensive
+        return None, f"POST {url} failed: {exc}"
+
+    if response.status_code >= 400:
+        return None, f"Backend returned HTTP {response.status_code}: {_extract_detail(response)}"
+    try:
+        return response.json(), None
+    except ValueError:
+        return None, "Backend returned an invalid JSON response."
+
+
+def get_system_status(mode: str = "live") -> tuple[dict | None, str | None]:
+    """Fetch `/status?mode=...` without any silent sample fallback."""
+    payload, _, error = _api_get("/status", params={"mode": mode})
+    if error:
+        return None, error
+    if not isinstance(payload, dict):
+        return None, "Invalid /status response payload."
+    return payload, None
+
+
+def get_latest_readings_api(
+    building_id: str, mode: str = "live", limit: int = 168
+) -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get(
+        "/readings/latest", params={"building_id": building_id, "mode": mode, "limit": limit}
+    )
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /readings/latest response.")
+
+
+def get_latest_forecast_api(building_id: str, mode: str = "live") -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get("/forecast/latest", params={"building_id": building_id, "mode": mode})
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /forecast/latest response.")
+
+
+def get_forecast_history_api(
+    building_id: str, mode: str = "live", limit: int = 20
+) -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get(
+        "/forecast/history", params={"building_id": building_id, "mode": mode, "limit": limit}
+    )
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /forecast/history response.")
+
+
+def get_rolling_metrics_api(
+    mode: str = "replay", building_id: str | None = None
+) -> tuple[dict | None, str | None]:
+    params: dict[str, object] = {"mode": mode}
+    if building_id:
+        params["building_id"] = building_id
+    payload, _, error = _api_get("/metrics/rolling", params=params)
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /metrics/rolling response.")
+
+
+def get_dynamic_recommendations_api(
+    building_id: str, mode: str = "live"
+) -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get(
+        "/recommendations/latest", params={"building_id": building_id, "mode": mode}
+    )
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /recommendations/latest response.")
+
+
+def get_replay_status_api() -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get("/replay/status")
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /replay/status response.")
+
+
+def post_replay_action(
+    action: str, payload: dict | None = None, *, api_key: str | None = None
+) -> tuple[dict | None, str | None]:
+    if action not in {"start", "pause", "resume", "step", "reset"}:
+        return None, f"Unsupported replay action '{action}'."
+    data, error = _api_post(f"/replay/{action}", payload=payload, api_key=api_key)
+    if error:
+        return None, error
+    return (data if isinstance(data, dict) else None), (None if isinstance(data, dict) else "Invalid replay response.")
+
+
+def post_forecast_run_api(
+    building_id: str | None, mode: str, *, api_key: str | None = None
+) -> tuple[dict | None, str | None]:
+    body: dict[str, object] = {"mode": mode}
+    if building_id:
+        body["building_id"] = building_id
+    data, error = _api_post("/forecast/run", payload=body, api_key=api_key)
+    if error:
+        return None, error
+    return (data if isinstance(data, dict) else None), (None if isinstance(data, dict) else "Invalid /forecast/run response.")
