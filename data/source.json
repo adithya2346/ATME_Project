@@ -1,0 +1,62 @@
+{
+  "mode": "real",
+  "dataset_name": "Building Data Genome Project 2 \u2014 cleaned electricity",
+  "source_url": "https://github.com/buds-lab/building-data-genome-project-2",
+  "license": "Attribution-ShareAlike 4.0 (repository LICENSE)",
+  "training_status": "completed",
+  "metrics_verified": true,
+  "building_ids": [
+    "Hog_education_Casandra",
+    "Hog_education_Donnie",
+    "Hog_education_Jewel"
+  ],
+  "frequency": "hourly",
+  "energy_unit": "kWh",
+  "temperature_unit": "C",
+  "forecast_horizon_hours": 24,
+  "timezone": "naive local standard time (US/Central); DST ignored per BDG2",
+  "data_start": "2016-01-01T00:00:00",
+  "data_end": "2017-12-31T23:00:00",
+  "forecast_origin": "2017-12-31T23:00:00",
+  "generated_at": "2026-12-17T08:20:00.097910+00:00",
+  "requested_mode": "auto",
+  "run_id": "f361816f005c4bd5b2a68f1e9359da8c",
+  "license_url": "https://github.com/buds-lab/building-data-genome-project-2/blob/master/LICENSE",
+  "sha256": {
+    "metadata.csv": "992d0b29f24f96ad4332bc4dbb534b7bdd7dd2689aad093f94e93068ecddca02",
+    "weather.csv": "a8189f1c6acdf3b9933a9e6354b8e7c1278cd56a7075929623a17565d44f04bd",
+    "electricity_cleaned.csv": "b6ffc9b4dfcefe5c753594730a08ae822b0d50fec6815abb8f185591e6c630a3"
+  },
+  "selection_rationale": "Same-site education trio ranked by observed nonnegative coverage; lexical ties; no model accuracy used.",
+  "selected_buildings": [
+    {
+      "building_id": "Hog_education_Casandra",
+      "site_id": "Hog",
+      "primaryspaceusage": "Education",
+      "timezone": "US/Central",
+      "coverage": 1.0
+    },
+    {
+      "building_id": "Hog_education_Donnie",
+      "site_id": "Hog",
+      "primaryspaceusage": "Education",
+      "timezone": "US/Central",
+      "coverage": 1.0
+    },
+    {
+      "building_id": "Hog_education_Jewel",
+      "site_id": "Hog",
+      "primaryspaceusage": "Education",
+      "timezone": "US/Central",
+      "coverage": 1.0
+    }
+  ],
+  "weather_join_coverage": 0.9997720018239854,
+  "upstream_limitation": "Cleaned BDG2 removes outliers/zeros retrospectively; benchmark is conditional on this released dataset, not raw online meter processing.",
+  "output_sha256": {
+    "clean.csv": "507eed43e0a938c6af58fa5bd96e5c1467feae9ad1f5d53fbdc34b97484778a2",
+    "forecast.csv": "f6d510dc662b87067994918e1985ff06d165e8db690ee39bf8d39a1f08dc33ba",
+    "metrics.json": "aacbe5bd0077a1ce70b3de3fb17ef2d8c3bfa034276b087e606b6675094b31d6"
+  },
+  "total_seconds": 11.469000000000051
+}

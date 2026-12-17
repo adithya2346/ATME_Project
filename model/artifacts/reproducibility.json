@@ -1,0 +1,11 @@
+{
+  "status": "VERIFIED",
+  "command": "python -m model.run",
+  "identical_sha256": {
+    "data/clean.csv": "507eed43e0a938c6af58fa5bd96e5c1467feae9ad1f5d53fbdc34b97484778a2",
+    "data/forecast.csv": "f6d510dc662b87067994918e1985ff06d165e8db690ee39bf8d39a1f08dc33ba",
+    "data/metrics.json": "aacbe5bd0077a1ce70b3de3fb17ef2d8c3bfa034276b087e606b6675094b31d6",
+    "model/artifacts/evaluation_model.txt": "813041d9d789504537b52c1fc3c6c1b1fd33bb07d4f237609b7ced47976711c2",
+    "model/artifacts/model.txt": "9dfd44d39d8e5d3e3cf0e4351c591f3d72a0a9cd645dd868dddcc0fa52e2721a"
+  }
+}

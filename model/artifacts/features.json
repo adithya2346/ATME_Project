@@ -1,0 +1,30 @@
+{
+  "ordered_features": [
+    "building_code",
+    "hour",
+    "weekday",
+    "weekend",
+    "month",
+    "fixed_holiday",
+    "lag_24",
+    "lag_48",
+    "lag_168",
+    "mean_24",
+    "mean_72",
+    "mean_168",
+    "temp_lag_24"
+  ],
+  "building_codes": {
+    "Hog_education_Casandra": 0,
+    "Hog_education_Donnie": 1,
+    "Hog_education_Jewel": 2
+  },
+  "minimum_lag_hours": 24,
+  "rolling_windows_hours": [
+    24,
+    72,
+    168
+  ],
+  "origins": "23:00 local standard time before each daily batch",
+  "holiday_policy": "Fixed January 1 and December 25 only; not a national/campus holiday calendar."
+}

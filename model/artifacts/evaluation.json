@@ -1,0 +1,153 @@
+{
+  "total_test_rows": 2160,
+  "eligible_rows": 2160,
+  "mape_rows": 2160,
+  "excluded_rows": 0,
+  "excluded": {
+    "missing_actual": 0,
+    "missing_pipeline": 0,
+    "missing_baseline": 0,
+    "zero_actual_mape_only": 0
+  },
+  "prediction_coverage_pct": 100.0,
+  "baseline_coverage_pct": 100.0,
+  "fallback_predictions": 0,
+  "fallback_by_method": {
+    "lightgbm": 2160
+  },
+  "nonnegative_clips": 0,
+  "baseline_imputed_history_rows": 0,
+  "overall": {
+    "pipeline": {
+      "mape": 9.67279481420204,
+      "mae": 9.845100444699533,
+      "rmse": 14.99225364256008,
+      "rows": 2160,
+      "mape_rows": 2160
+    },
+    "baseline": {
+      "mape": 11.88684802549154,
+      "mae": 11.266550462962964,
+      "rmse": 18.793266221144112,
+      "rows": 2160,
+      "mape_rows": 2160
+    }
+  },
+  "per_building": {
+    "Hog_education_Casandra": {
+      "pipeline": {
+        "mape": 2.2316701220552844,
+        "mae": 16.734692686018242,
+        "rmse": 22.73617648700752,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "baseline": {
+        "mape": 2.471731799311567,
+        "mae": 18.528990277777783,
+        "rmse": 27.909392666542892,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "raw_lightgbm_common_rows": {
+        "mape": 2.2316701220552844,
+        "mae": 16.734692686018242,
+        "rmse": 22.73617648700752,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "operational_all_observed_rows": {
+        "mape": 2.2316701220552844,
+        "mae": 16.734692686018242,
+        "rmse": 22.73617648700752,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "prediction_coverage_pct": 100.0,
+      "baseline_coverage_pct": 100.0,
+      "fallback_predictions": 0
+    },
+    "Hog_education_Donnie": {
+      "pipeline": {
+        "mape": 14.833233391240697,
+        "mae": 5.428990677225707,
+        "rmse": 7.780023544503377,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "baseline": {
+        "mape": 19.124959741566524,
+        "mae": 6.844247222222222,
+        "rmse": 10.979745774101005,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "raw_lightgbm_common_rows": {
+        "mape": 14.833233391240697,
+        "mae": 5.428990677225707,
+        "rmse": 7.780023544503377,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "operational_all_observed_rows": {
+        "mape": 14.833233391240697,
+        "mae": 5.428990677225707,
+        "rmse": 7.780023544503377,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "prediction_coverage_pct": 100.0,
+      "baseline_coverage_pct": 100.0,
+      "fallback_predictions": 0
+    },
+    "Hog_education_Jewel": {
+      "pipeline": {
+        "mape": 11.953480929310134,
+        "mae": 7.371617970854653,
+        "rmse": 9.84075811343758,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "baseline": {
+        "mape": 14.063852535596528,
+        "mae": 8.42641388888889,
+        "rmse": 12.651938566766049,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "raw_lightgbm_common_rows": {
+        "mape": 11.953480929310134,
+        "mae": 7.371617970854653,
+        "rmse": 9.84075811343758,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "operational_all_observed_rows": {
+        "mape": 11.953480929310134,
+        "mae": 7.371617970854653,
+        "rmse": 9.84075811343758,
+        "rows": 720,
+        "mape_rows": 720
+      },
+      "prediction_coverage_pct": 100.0,
+      "baseline_coverage_pct": 100.0,
+      "fallback_predictions": 0
+    }
+  },
+  "raw_lightgbm_common_rows": {
+    "mape": 9.67279481420204,
+    "mae": 9.845100444699533,
+    "rmse": 14.99225364256008,
+    "rows": 2160,
+    "mape_rows": 2160
+  },
+  "operational_all_observed_rows": {
+    "mape": 9.67279481420204,
+    "mae": 9.845100444699533,
+    "rmse": 14.99225364256008,
+    "rows": 2160,
+    "mape_rows": 2160
+  },
+  "pipeline_outperformed_baseline_mape": true,
+  "methodology": "Frozen weights; 30 daily origins, next 24 hours each; pairwise common finite observed actuals; zero actuals excluded only from MAPE."
+}
