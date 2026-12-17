@@ -6,12 +6,15 @@ from pathlib import Path
 CLEAN_CSV_PATH: Path = Path("data/clean.csv")
 FORECAST_CSV_PATH: Path = Path("data/forecast.csv")
 
-# Electricity tariff assumption (INR per kWh) for commercial/campus billing
+# Illustrative electricity tariff assumption (INR per kWh) for an Indian campus scenario.
+# NOTE: No site-specific tariff exists in BDG2 (US/Central site Hog); this constant is a
+# configurable illustrative scenario rather than a measured site rate.
 ELECTRICITY_TARIFF_INR_PER_KWH: float = 8.0
 
-# Grid CO2 emission factor assumption (kg CO2 per kWh).
-# Reference: India Central Electricity Authority (CEA) CO2 Baseline Database
-# weighted average grid emission factor (~0.71 kg CO2/kWh); configurable assumption.
+# Illustrative grid CO2 emission factor assumption (kg CO2 per kWh).
+# Based on India Central Electricity Authority (CEA) CO2 Baseline Database weighted-average
+# grid emission factor (~0.71 kg CO2/kWh) as a configurable illustrative assumption;
+# not a measured US/Central site emission factor.
 CO2_EMISSION_FACTOR_KG_PER_KWH: float = 0.71
 
 # Numeric validation and rounding limits for savings calculations

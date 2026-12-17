@@ -65,7 +65,7 @@ def test_real_buildings_metrics_forecast_and_recommendations_e2e() -> None:
             assert "18.63%" not in rec["reason"]
             # Regression guard: BDG2 DST fallback spike (2017-11-05 02:00) must not be billed as waste
             assert "2017-11-05 02:00" not in rec["reason"]
-            assert "not measured savings" in rec["reason"].lower() or rec["saving_kwh"] == 0.0
+            assert "not measured or guaranteed savings" in rec["reason"].lower() or rec["saving_kwh"] == 0.0
 
     # Casandra should not receive an unusual-spike savings claim for the DST fallback hour
     cas_recs = client.get("/recommendations", params={"building_id": "Hog_education_Casandra"}).json()
@@ -244,3 +244,80 @@ def test_missing_forecast_origin_in_source_json_is_rejected(tmp_path: Path) -> N
 
     with pytest.raises(Exception, match="forecast_origin"):
         generate_recommendations("B1", clean_csv, forecast_csv)
+
+
+def test_sample_mode_disabled_by_default_when_data_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_main, "ALLOW_SAMPLE_MODE", False)
+    monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", tmp_path / "missing_source.json")
+    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
+    monkeypatch.setattr(api_main, "CLEAN_CSV_PATH", tmp_path / "missing_clean.csv")
+    monkeypatch.setattr(recommend_config, "CLEAN_CSV_PATH", tmp_path / "missing_clean.csv")
+    monkeypatch.setattr(recommend_config, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
+    monkeypatch.setattr(api_main, "METRICS_JSON_PATH", tmp_path / "missing_metrics.json")
+
+    assert client.get("/buildings").status_code == 500
+    assert client.get("/forecast", params={"building_id": "B1"}).status_code == 500
+    assert client.get("/recommendations", params={"building_id": "B1"}).status_code == 500
+
+
+def test_cors_blocks_wildcard_and_allows_local_dashboard() -> None:
+    allowed = client.get("/buildings", headers={"Origin": "http://localhost:8501"})
+    assert allowed.status_code == 200
+    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:8501"
+
+    disallowed = client.get("/buildings", headers={"Origin": "https://untrusted.example"})
+    assert disallowed.status_code == 200
+    assert disallowed.headers.get("access-control-allow-origin") is None
+
+
+def test_summary_endpoint_and_rules_module_and_forecast_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from recommend.rules import generate_recommendations as rules_generate
+
+    assert rules_generate is generate_recommendations
+
+    r_all = client.get("/summary")
+    assert r_all.status_code == 200
+    summaries = r_all.json()
+    assert [s["building_id"] for s in summaries] == EXPECTED_BUILDINGS
+    for item in summaries:
+        assert item["forecast_date"] == "2018-01-01"
+        assert item["data_source"] == "real"
+        assert item["daily_predicted_kwh"] > 0.0
+        assert item["peak_hourly_kwh"] >= item["average_hourly_kwh"] > 0.0
+        assert item["peak_timestamp"].startswith("2018-01-01T")
+
+    r_one = client.get("/summary", params={"building_id": "Hog_education_Casandra"})
+    assert r_one.status_code == 200
+    assert len(r_one.json()) == 1
+    assert r_one.json()[0]["peak_timestamp"] == "2018-01-01T14:00:00"
+
+    assert client.get("/summary", params={"building_id": "UNKNOWN"}).status_code == 404
+    assert client.get("/summary", params={"building_id": "BAD;ID"}).status_code == 400
+    assert client.get("/forecast", params={"building_id": "BAD;ID"}).status_code == 400
+
+    # Bad timestamp in forecast.csv -> 500
+    bad_fc = tmp_path / "forecast.csv"
+    bad_fc.write_text(
+        "timestamp,building_id,actual_kwh,predicted_kwh\nnot-a-date,B1,,10.0\n",
+        encoding="utf-8",
+    )
+    src = tmp_path / "source.json"
+    src.write_text(
+        json.dumps(
+            {
+                "mode": "real",
+                "training_status": "completed",
+                "metrics_verified": True,
+                "forecast_origin": "2017-12-31T23:00:00",
+                "output_sha256": {"forecast.csv": hashlib.sha256(bad_fc.read_bytes()).hexdigest()},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", bad_fc)
+    monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", src)
+    assert client.get("/forecast", params={"building_id": "B1"}).status_code == 500

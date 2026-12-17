@@ -51,7 +51,8 @@ def test_existing_endpoints_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         "status": "running",
     }
 
-    # GET /buildings (sample fallback when Member 1 files are absent)
+    # GET /buildings (explicitly opt into sample mode when Member 1 files are absent)
+    monkeypatch.setattr(api_main, "ALLOW_SAMPLE_MODE", True)
     monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", tmp_path / "missing_source.json")
     monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
     monkeypatch.setattr(recommend_config, "CLEAN_CSV_PATH", tmp_path / "missing_clean.csv")
@@ -61,12 +62,14 @@ def test_existing_endpoints_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert r_bld.status_code == 200
     assert r_bld.json() == {"buildings": ["B1", "B2", "B3", "B4", "B5"], "data_source": "sample"}
     assert r_bld.headers["x-data-mode"] == "sample"
+    assert r_bld.headers["x-metrics-verified"] == "false"
 
-    # GET /forecast (missing CSV falls back to sample when no live artifacts exist)
+    # GET /forecast (missing CSV falls back to sample only when ALLOW_SAMPLE_MODE is enabled)
     r_fc = client.get("/forecast?building_id=B1")
     assert r_fc.status_code == 200
     assert len(r_fc.json()) > 0
     assert r_fc.headers["x-data-mode"] == "sample"
+    assert r_fc.headers["x-metrics-verified"] == "false"
 
     # GET /metrics with temp metrics.json & source.json
     metrics_file = tmp_path / "metrics.json"
@@ -122,7 +125,8 @@ def test_buildings_real_dataset_and_sample_fallback(
         "data_source": "real",
     }
 
-    # Missing source & CSVs -> explicit sample fallback
+    # Missing source & CSVs -> explicit sample fallback only when ALLOW_SAMPLE_MODE is True
+    monkeypatch.setattr(api_main, "ALLOW_SAMPLE_MODE", True)
     monkeypatch.setattr(recommend_config, "CLEAN_CSV_PATH", tmp_path / "absent_clean.csv")
     monkeypatch.setattr(api_main, "CLEAN_CSV_PATH", tmp_path / "absent_clean.csv")
     monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "absent_forecast.csv")

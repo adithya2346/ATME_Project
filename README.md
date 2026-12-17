@@ -1,39 +1,49 @@
 # AI-based energy consumption forecasting and optimization
 
-Member 1 supplies reproducible data, hourly electricity forecasts and honest evaluation for
-a three-person campus-energy hackathon. Members 2 and 3 can use the outputs to identify peaks,
-build recommendations and present consumption patterns. Forecasts alone do **not** prove
-achievable energy savings.
+Integrated **Member 1 (Data + LightGBM Forecasting)** and **Member 2 (FastAPI Backend + Recommendation Engine)** platform for our three-person campus-energy hackathon. Member 3 (Streamlit Dashboard + Pitch) consumes the verified FastAPI endpoints and data artifacts documented below.
 
-**Current outputs: real historical BDG2 data and verified model metrics. These are not our campus.**
-The forecast origin is **2017-12-31 23:00 local standard time**; the next 24 hours are
-**2018-01-01**, not a forecast for today's date.
+- **Implementation status:** Member 1 (`data/`, `model/`) and Member 2 (`api/`, `recommend/`) are implemented, integrated, and verified; Member 3 (`dashboard/`, `docs/`) is ready for integration.
+- **Dataset:** Building Data Genome Project 2 (BDG2) — cleaned electricity (`2016–2017`, `52,632` hourly observations), site `Hog` (`US/Central`), three educational buildings (`Hog_education_Casandra`, `Hog_education_Donnie`, `Hog_education_Jewel`). **This is historical external-site data, not live ATME campus meter data.**
+- **Forecast & evaluation dates:** Evaluation covers **December 2–31, 2017** (`720` hours/building). Forecast origin is **2017-12-31 23:00 local standard time**; the next 24-hour forecast window is **January 1, 2018**, not today's date.
+- **Forecasting accuracy:** LightGBM MAPE **9.673%** vs weekly seasonal baseline **11.887%** — a relative forecasting error reduction of **18.63%**. Forecasts alone do **not** prove measured electricity consumption savings.
 
 ## Setup and execution
 
-Python **3.11** is required. On Windows:
+Python **3.11** is required. On a fresh clone, the backend runs directly from the committed verified artifacts in `data/` without re-downloading the raw BDG2 dataset. On Windows:
 
 ```powershell
-py -3.11 -m venv model/.venv
-.\model\.venv\Scripts\Activate.ps1
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m pip check
+python -m pytest -v
+```
+
+Start the FastAPI backend on port `8000`:
+
+```powershell
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+Optionally regenerate Member 1 outputs (uses cached `data/raw/` when present or downloads BDG2 when absent):
+
+```powershell
 python -m model.run
 python -m pytest model/tests -v
 ```
 
-The prepared environment is `model/.venv`, running Python 3.11.16. If using `uv`:
+If using `uv`:
 
 ```powershell
 uv venv --python 3.11 model/.venv
 uv pip install --python model/.venv/Scripts/python.exe -r requirements.txt
-.\model\.venv\Scripts\python.exe -m model.run
-.\model\.venv\Scripts\python.exe -m pytest model/tests -v
+uv pip check --python model/.venv/Scripts/python.exe
+.\model\.venv\Scripts\python.exe -m pytest -v
+.\model\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-On Linux/macOS use `python3.11 -m venv model/.venv` and `source model/.venv/bin/activate`.
-Run commands from the repository root. The stack is NumPy, pandas, SciPy, CPU LightGBM,
-pytest and the standard library. No GPU, paid API, AI service or database is required.
-Installed dependency compatibility was checked with `uv pip check`.
+On Linux/macOS use `python3.11 -m venv .venv` and `source .venv/bin/activate`.
+Run commands from the repository root. The integrated stack uses NumPy, pandas, SciPy, CPU LightGBM, FastAPI, Uvicorn, Pydantic, httpx, and pytest. No GPU, paid API, or external database is required.
 
 ## Ownership, architecture and directory structure
 
@@ -51,11 +61,23 @@ flowchart LR
     G --> H[24 future hours per building]
     F --> I[Validated integration files]
     H --> I
-    I --> J[Member 2 API]
-    J --> K[Member 3 dashboard]
+    I --> J[Member 2 FastAPI + Recommendations]
+    J --> K[Member 3 Streamlit Dashboard]
 ```
 
 ```text
+.github/workflows/ci.yml       Python 3.11 CI: pip check, contracts, SHA-256, pytest
+api/
+  main.py                      FastAPI app, strict source/SHA-256/run_id checks, CORS, endpoints
+recommend/
+  config.py                    configurable illustrative tariff, CO2 factor, and rule thresholds
+  engine.py                    4 explainable rules, DST-artifact guard, non-overlapping bounds
+  rules.py                     public rules interface re-exporting engine rules
+  savings.py                   validated energy, INR cost, and CO2 calculation helpers
+tests/
+  test_api.py                  API endpoint unit tests
+  test_recommendations.py      recommendation rule and savings unit tests
+  test_integration.py          end-to-end Member 1 + Member 2 integration and security tests
 data/
   get_data.py                  acquisition, caching, source validation and synthetic generation
   raw/                         ignored original downloads and selected source CSVs
@@ -212,7 +234,9 @@ baseline overall and for each building in this period. Raw and operational metri
 The initial cached real-data run took **11.9 seconds**, excluding downloads and environment setup.
 Current timing/version evidence is in `source.json` and `training_metadata.json`.
 
-## Team integration handoff
+## Team integration, API reference & recommendation methodology
+
+### Data contracts (`data/`)
 
 Consume these four files, retaining exact schemas and treating empty CSV fields as missing:
 
@@ -220,63 +244,92 @@ Consume these four files, retaining exact schemas and treating empty CSV fields 
 timestamp,building_id,kwh,temp_c
 ```
 
-`clean.csv`: historical hourly consumption and temperature, sorted by building then timestamp.
-Use for consumption endpoints, historical charts, daily totals and weather comparisons.
+`clean.csv`: historical hourly consumption and temperature (`52,632` rows, sorted by building then timestamp).
 
 ```csv
 timestamp,building_id,actual_kwh,predicted_kwh
 2017-12-02T00:00:00,Hog_education_Casandra,740.9680000000003,739.5236877736633
+2018-01-01T00:00:00,Hog_education_Casandra,,720.7565564641664
 ```
 
-`forecast.csv`: **2,232 rows = 720 test + 24 future hours per building**. Future actuals are empty.
-Historical missing actuals would also be empty, so select future rows using
-`timestamp > source.forecast_origin`, not null actuals alone. Use for actual-versus-predicted charts,
-next-day demand totals and peak-hour identification.
+`forecast.csv`: **2,232 rows = 720 test + 24 future hours per building**. Future `actual_kwh` values are empty (`null` in API JSON). Select future rows using `timestamp > source.forecast_origin` (`2017-12-31T23:00:00`), never null `actual_kwh` alone.
 
 ```json
 {"mape": 9.67279481420204, "baseline_mape": 11.88684802549154}
 ```
 
 `metrics.json`: exact two-key percentage contract. Full metrics are in `model/artifacts/evaluation.json`.
+`source.json` records `mode`, `training_status`, `metrics_verified`, `building_ids`, `forecast_origin`, `run_id`, and `output_sha256`.
 
-`source.json` metadata contract:
+### FastAPI backend endpoints (`api/main.py`, port `8000`)
 
-| Fields | Meaning |
-|---|---|
-| mode | `sample`, `synthetic`, or `real` |
-| dataset_name, source_url, license | Attribution and authenticity |
-| training_status | `not_started`, `running`, `completed`, or `failed` |
-| metrics_verified | True only after successful final validation/publication |
-| building_ids | Sorted stable identifiers; do not hardcode `B1` |
-| frequency, energy_unit, temperature_unit | `hourly`, `kWh`, `C` |
-| forecast_horizon_hours | 24 |
-| timezone | Naive local-standard-time convention |
-| data_start, data_end, forecast_origin | History bounds and future cutoff |
-| generated_at | UTC generation timestamp, distinct from dataset time |
-| run_id, output_sha256 | Publication identity and hashes of the three data contracts |
+All data endpoints enforce `training_status == "completed"`, `metrics_verified == true`, valid `output_sha256` checksums, and consistent `run_id` reads. Implicit sample fallback is disabled; missing or corrupted data returns `500`/`503` (use `ENERGIX_ALLOW_SAMPLE=true` only when deliberately running without `data/`).
 
-**Consistent read protocol:** read source metadata and require `completed` plus `metrics_verified=true`;
-read the CSVs/metrics and verify their hashes; re-read source and require the same completed `run_id`.
-Retry during a run or if identity changes. Files are atomically replaced individually, not as one
-filesystem transaction. Failed runs mark metrics unverified even if older outputs remain.
+CORS defaults strictly to local development origins (`http://localhost:8501`, `http://127.0.0.1:8501`, `http://localhost:3000`, `http://127.0.0.1:3000`). Override via comma-separated `ENERGIX_CORS_ORIGINS` before public deployment and never use `*` in production.
 
-Member 2: filter by building, convert empty actuals to JSON `null`, compute daily/peak summaries,
-and use forecasts with separately justified recommendation/tariff assumptions.
-Member 3: selectors from `building_ids`, historical and next-day charts, peak cards, error comparison,
-and prominent real/synthetic/sample plus verified/unverified badges. Label these as historical
-external-site data, not our campus or live forecasts. No teammate modules are implemented here.
+- `GET /` — service health status (`{"project": "ENERGIX AI", "role": "API + Recommendations", "status": "running"}`).
+- `GET /buildings` — returns the verified building list object:
+  ```json
+  {
+    "buildings": [
+      "Hog_education_Casandra",
+      "Hog_education_Donnie",
+      "Hog_education_Jewel"
+    ],
+    "data_source": "real"
+  }
+  ```
+- `GET /forecast?building_id=Hog_education_Casandra` — returns `744` hourly points (`720` Dec 2017 test rows + `24` Jan 1, 2018 future rows with `"actual_kwh": null`):
+  ```json
+  [
+    {"timestamp": "2017-12-02T00:00:00", "actual_kwh": 740.9680000000003, "predicted_kwh": 739.5236877736633},
+    {"timestamp": "2018-01-01T00:00:00", "actual_kwh": null, "predicted_kwh": 720.7565564641664}
+  ]
+  ```
+- `GET /summary` (optional `building_id`) — summarizes the authoritative future 24-hour window (`2018-01-01`) derived strictly from `timestamp > forecast_origin`:
+  ```json
+  [
+    {
+      "forecast_date": "2018-01-01",
+      "building_id": "Hog_education_Casandra",
+      "daily_predicted_kwh": 17531.1,
+      "peak_hourly_kwh": 762.43,
+      "peak_timestamp": "2018-01-01T14:00:00",
+      "average_hourly_kwh": 730.46,
+      "data_source": "real"
+    }
+  ]
+  ```
+- `GET /metrics` — returns `metrics.json` plus `X-Metrics-Verified`, `X-Data-Mode`, and `X-Training-Status` headers:
+  ```json
+  {"mape": 9.67279481420204, "baseline_mape": 11.88684802549154}
+  ```
+- `GET /recommendations?building_id=Hog_education_Casandra` — returns explainable rules (`title`, `reason`, `saving_kwh`, `saving_inr`). Interactive OpenAPI docs are at `/docs` and `/openapi.json`.
+
+### Recommendation methodology & illustrative assumptions (`recommend/`)
+
+1. **Night-time base load (`22:00–05:59`):** triggers when night mean exceeds `65%` of daytime median (`45%` target ratio, `50%` capture factor).
+2. **Predicted peak demand:** evaluates only `timestamp > forecast_origin` (`2018-01-01`) against `1.25x` historical median. Because shifting load in time under a flat tariff does not reduce net energy use, load-shifting recommendations report `saving_kwh: 0.0` and `saving_inr: 0.0`.
+3. **Weekend waste:** triggers when weekend mean exceeds `85%` of weekday mean (`50%` target ratio, `40%` capture factor), excluding night hours (`22:00–05:59`) so savings never double-count with Rule 1.
+4. **Unusual spikes:** modified Z-score (`MAD > 3.5`) and rolling-median (`> 1.75x`, `50%` capture). US DST-fallback aggregation double-hours (e.g., `2017-11-05 02:00` at ~2x neighbors) are excluded as meter artifacts rather than billed as waste; genuine spike timestamps are excluded from night/weekend savings to prevent double-counting.
+
+**Illustrative tariff & emissions assumptions:** `recommend/config.py` uses `ELECTRICITY_TARIFF_INR_PER_KWH = 8.0` INR/kWh and `CO2_EMISSION_FACTOR_KG_PER_KWH = 0.71` kg CO2/kWh (India CEA grid average reference). Because the BDG2 buildings are at a US site (`Hog`, `US/Central`) with no tariff metadata, both constants are configurable illustrative Indian campus assumptions—not measured site rates. Recommendation totals span the 731-day historical window (`2016-01-01`–`2017-12-31`), with daily, monthly, and CO2 equivalents labelled explicitly in `reason`.
+
+### Member 3 integration instructions
+
+- Read building list dynamically from `GET /buildings` (`resp.json()["buildings"]`) rather than hardcoding IDs.
+- Render historical (`2016–2017` via `data/clean.csv`), 30-day test (`2017-12-02`–`2017-12-31` via `GET /forecast`), and next-24-hour (`2018-01-01` via `GET /forecast` or `GET /summary`) views with a clear badge showing `data_source` and `Forecast Date: 2018-01-01`.
+- Present `18.63%` (`9.673%` vs `11.887%` MAPE) strictly as **forecasting error reduction**, never as measured electricity savings.
+- If port `8000` is unreachable, fall back gracefully to clearly labelled offline/sample mode.
 
 ## Tests and troubleshooting
 
 ```powershell
+python -m pytest -v
 python -m pytest model/tests -v
 ```
 
-Tests cover deterministic acquisition, explicit fallback modes, LFS rejection, gap causality and
-provenance, sites/duplicates/hourly alignment, training-only statistics, hand-calculated lags and
-rolling means, building isolation, future-data mutations, test-independent tuning, original-label
-eligibility, fallback chains, metric arithmetic and masks, serialization, exact future counts,
-and a complete temporary-root pipeline. See `model/PLAN.md` for execution evidence.
+Tests cover Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), and end-to-end integration/integrity/security (`10` tests). See `model/PLAN.md` for Member 1's phase ledger.
 
 - **Wrong interpreter:** activate Python 3.11 or use `model/.venv/Scripts/python.exe` directly.
 - **No pip in a uv environment:** use the `uv pip install` command above, or create a conventional venv.

@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -29,6 +30,13 @@ REQUIRED_FORECAST_COLUMNS = {"timestamp", "building_id", "actual_kwh", "predicte
 METRICS_JSON_PATH: Path = Path("data/metrics.json")
 SOURCE_JSON_PATH: Path = Path("data/source.json")
 REQUIRED_METRICS_FIELDS = ("mape", "baseline_mape")
+ALLOW_SAMPLE_MODE: bool = os.getenv("ENERGIX_ALLOW_SAMPLE", "").strip().lower() in {"1", "true", "yes"}
+DEFAULT_CORS_ORIGINS: list[str] = [
+    "http://localhost:8501",
+    "http://127.0.0.1:8501",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
 _T = TypeVar("_T")
 
 # Clearly labelled internal sample forecast data used when data/forecast.csv is absent.
@@ -62,9 +70,9 @@ SAMPLE_FORECAST_DATA: dict[str, list[dict[str, object]]] = {
 class RootStatusResponse(BaseModel):
     """Response schema for the root health/status endpoint."""
 
-    project: str = Field(..., example="ENERGIX AI")
-    role: str = Field(..., example="API + Recommendations")
-    status: str = Field(..., example="running")
+    project: str = Field(..., json_schema_extra={"example": "ENERGIX AI"})
+    role: str = Field(..., json_schema_extra={"example": "API + Recommendations"})
+    status: str = Field(..., json_schema_extra={"example": "running"})
 
 
 class BuildingsResponse(BaseModel):
@@ -73,28 +81,30 @@ class BuildingsResponse(BaseModel):
     buildings: list[str] = Field(
         ...,
         description="List of available building identifiers.",
-        example=["Hog_education_Casandra", "Hog_education_Donnie", "Hog_education_Jewel"],
+        json_schema_extra={
+            "example": ["Hog_education_Casandra", "Hog_education_Donnie", "Hog_education_Jewel"]
+        },
     )
     data_source: str = Field(
         ...,
         description="Label indicating whether the returned data is real, synthetic, or sample.",
-        example="real",
+        json_schema_extra={"example": "real"},
     )
 
 
 class ForecastPoint(BaseModel):
     """Response schema for a single energy forecast time-series point."""
 
-    timestamp: str = Field(..., example="2026-12-18T10:00:00")
+    timestamp: str = Field(..., json_schema_extra={"example": "2018-01-01T00:00:00"})
     actual_kwh: float | None = Field(
         None,
         description="Measured energy consumption in kWh; null for future timestamps.",
-        example=None,
+        json_schema_extra={"example": None},
     )
     predicted_kwh: float = Field(
         ...,
         description="Forecasted energy consumption in kWh.",
-        example=32.5,
+        json_schema_extra={"example": 720.76},
     )
 
 
@@ -110,28 +120,42 @@ class MetricsResponse(BaseModel):
         ge=0.0,
         description=(
             "Primary forecasting pipeline Mean Absolute Percentage Error (MAPE) "
-            "expressed as a percentage (e.g., 8.5 means 8.5%)."
+            "expressed as a percentage (e.g., 9.67 means 9.67%)."
         ),
-        example=8.5,
+        json_schema_extra={"example": 9.6728},
     )
     baseline_mape: float = Field(
         ...,
         ge=0.0,
         description=(
             "Weekly seasonal baseline Mean Absolute Percentage Error (MAPE) "
-            "expressed as a percentage (e.g., 15.2 means 15.2%)."
+            "expressed as a percentage (e.g., 11.89 means 11.89%)."
         ),
-        example=15.2,
+        json_schema_extra={"example": 11.8868},
     )
 
 
 class RecommendationItem(BaseModel):
     """Response schema for an individual energy optimization recommendation."""
 
-    title: str = Field(..., example="Reduce Night-Time Base Load")
-    reason: str = Field(..., example="Average night-time consumption exceeds baseline.")
-    saving_kwh: float = Field(..., ge=0.0, example=10.0)
-    saving_inr: float = Field(..., ge=0.0, example=80.0)
+    title: str = Field(..., json_schema_extra={"example": "Reduce Night-Time Base Load"})
+    reason: str = Field(
+        ..., json_schema_extra={"example": "Average night-time consumption exceeds baseline."}
+    )
+    saving_kwh: float = Field(..., ge=0.0, json_schema_extra={"example": 10.0})
+    saving_inr: float = Field(..., ge=0.0, json_schema_extra={"example": 80.0})
+
+
+class BuildingSummary(BaseModel):
+    """Future 24-hour forecast summary derived from the authoritative forecast_origin."""
+
+    forecast_date: str = Field(..., json_schema_extra={"example": "2018-01-01"})
+    building_id: str = Field(..., json_schema_extra={"example": "Hog_education_Casandra"})
+    daily_predicted_kwh: float = Field(..., ge=0.0, json_schema_extra={"example": 17531.1})
+    peak_hourly_kwh: float = Field(..., ge=0.0, json_schema_extra={"example": 762.43})
+    peak_timestamp: str = Field(..., json_schema_extra={"example": "2018-01-01T14:00:00"})
+    average_hourly_kwh: float = Field(..., ge=0.0, json_schema_extra={"example": 730.46})
+    data_source: str = Field(..., json_schema_extra={"example": "real"})
 
 
 class ErrorResponse(BaseModel):
@@ -140,22 +164,27 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
+def _configured_cors_origins() -> list[str]:
+    raw = os.getenv("ENERGIX_CORS_ORIGINS", "")
+    if raw.strip():
+        origins = [item.strip() for item in raw.split(",") if item.strip()]
+        if origins:
+            return origins
+    return list(DEFAULT_CORS_ORIGINS)
+
+
 app = FastAPI(
     title="ENERGIX AI API",
     description="AI-Based Energy Consumption Forecasting and Optimization Platform (API + Recommendations).",
     version="0.1.0",
 )
 
-# Configure CORS to allow requests from the Streamlit dashboard.
+# Restrict CORS to configured local development origins by default (no wildcard '*').
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:8501",
-        "http://127.0.0.1:8501",
-        "*",
-    ],
+    allow_origins=_configured_cors_origins(),
     allow_credentials=False,
-    allow_methods=["*"],
+    allow_methods=["GET"],
     allow_headers=["*"],
 )
 
@@ -212,6 +241,13 @@ def _require_verified_source(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Source metadata '{source_path}' must be a JSON object.",
+        )
+
+    mode = str(payload.get("mode", "")).strip()
+    if mode not in {"real", "synthetic", "sample"}:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Source metadata '{source_path}' has invalid mode '{mode}'.",
         )
 
     training_status = str(payload.get("training_status", "")).strip()
@@ -306,12 +342,12 @@ def _load_buildings_from_csvs(clean_path: Path, forecast_path: Path) -> list[str
     tags=["Buildings"],
     responses={
         404: {"model": ErrorResponse, "description": "No buildings found"},
-        500: {"model": ErrorResponse, "description": "Corrupted source or CSV data"},
+        500: {"model": ErrorResponse, "description": "Corrupted or missing verified source data"},
         503: {"model": ErrorResponse, "description": "Model outputs unverified or updating"},
     },
 )
 def get_buildings(response: Response) -> BuildingsResponse:
-    """Return dynamic building IDs from Member 1 outputs, or explicit sample data when none exist."""
+    """Return dynamic building IDs from Member 1 outputs, or opt-in sample data."""
     get_buildings_handler_guard()
     clean_path = recommend_config.CLEAN_CSV_PATH
     forecast_path = FORECAST_CSV_PATH
@@ -345,6 +381,12 @@ def get_buildings(response: Response) -> BuildingsResponse:
         response.headers["X-Data-Mode"] = mode
         response.headers["X-Metrics-Verified"] = "true"
         return BuildingsResponse(buildings=buildings, data_source=mode)
+
+    if not ALLOW_SAMPLE_MODE:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Verified dataset metadata 'data/source.json' is missing and sample mode is disabled.",
+        )
 
     if not SAMPLE_BUILDINGS:
         raise HTTPException(
@@ -398,6 +440,13 @@ def _parse_forecast_rows(df: pd.DataFrame, building_id: str) -> list[ForecastPoi
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Forecast CSV contains empty or invalid timestamp values.",
         )
+    try:
+        pd.to_datetime(filtered["timestamp"], errors="raise")
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Forecast CSV contains unparseable timestamp values.",
+        ) from exc
 
     try:
         predicted_series = pd.to_numeric(filtered["predicted_kwh"], errors="raise")
@@ -467,14 +516,14 @@ def get_forecast(
 ) -> list[ForecastPoint]:
     """Return actual and predicted energy consumption for the requested building.
 
-    Reads from ``data/forecast.csv`` when present; falls back to clearly labelled
-    internal sample data only when no Member 1 artifacts exist on disk.
+    Reads from ``data/forecast.csv`` when present; falls back to explicitly opted-in
+    sample data only when ``ALLOW_SAMPLE_MODE`` is enabled and no live artifacts exist.
     """
     normalized_id = building_id.strip()
-    if not normalized_id:
+    if not normalized_id or not BUILDING_ID_PATTERN.fullmatch(normalized_id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Query parameter 'building_id' must not be empty.",
+            detail="Invalid 'building_id'. Use alphanumeric characters, '_' or '-'.",
         )
 
     if FORECAST_CSV_PATH.exists():
@@ -496,6 +545,12 @@ def get_forecast(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Forecast CSV '{FORECAST_CSV_PATH}' is missing while other dataset artifacts exist.",
+        )
+
+    if not ALLOW_SAMPLE_MODE:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Forecast data 'data/forecast.csv' is missing and sample mode is disabled.",
         )
 
     sample_rows = SAMPLE_FORECAST_DATA.get(normalized_id)
@@ -539,61 +594,6 @@ def _validate_metric_value(payload: dict[str, Any], field_name: str) -> float:
         )
 
     return numeric_value
-
-
-def _load_source_verification(source_path: Path) -> dict[str, str]:
-    """Read verification metadata from data/source.json without failing metrics lookup."""
-    if not source_path.exists():
-        logger.warning("Verification metadata file '%s' not found; treating metrics as unverified.", source_path)
-        return {
-            "metrics_verified": "false",
-            "mode": "unknown",
-            "training_status": "unknown",
-        }
-
-    try:
-        payload = json.loads(source_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.warning("Invalid source.json at '%s': %s. Treating metrics as unverified.", source_path, exc)
-        return {
-            "metrics_verified": "false",
-            "mode": "invalid_source",
-            "training_status": "unknown",
-        }
-
-    if not isinstance(payload, dict):
-        logger.warning("source.json at '%s' is not a JSON object. Treating metrics as unverified.", source_path)
-        return {
-            "metrics_verified": "false",
-            "mode": "invalid_source",
-            "training_status": "unknown",
-        }
-
-    verified_raw = payload.get("metrics_verified", False)
-    metrics_verified = verified_raw is True
-    mode = str(payload.get("mode", "unknown")).strip() or "unknown"
-    training_status = str(payload.get("training_status", "unknown")).strip() or "unknown"
-
-    if not metrics_verified:
-        logger.info(
-            "Metrics loaded with unverified status (metrics_verified=%s, mode=%s, training_status=%s).",
-            metrics_verified,
-            mode,
-            training_status,
-        )
-    elif mode.lower() in {"sample", "synthetic"}:
-        logger.info(
-            "Metrics loaded from %s data mode (metrics_verified=%s, training_status=%s).",
-            mode,
-            metrics_verified,
-            training_status,
-        )
-
-    return {
-        "metrics_verified": "true" if metrics_verified else "false",
-        "mode": mode,
-        "training_status": training_status,
-    }
 
 
 def _load_metrics_json(json_path: Path) -> MetricsResponse:
@@ -660,20 +660,20 @@ def get_metrics(response: Response) -> MetricsResponse:
             ),
         )
 
+    if not SOURCE_JSON_PATH.exists():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Source metadata 'data/source.json' is missing; cannot verify metrics.",
+        )
+
     source, metrics = _read_with_consistent_run_id(
         SOURCE_JSON_PATH,
         {"metrics.json": METRICS_JSON_PATH},
         lambda: _load_metrics_json(METRICS_JSON_PATH),
     )
-    if source is not None:
-        response.headers["X-Metrics-Verified"] = "true" if source.get("metrics_verified") is True else "false"
-        response.headers["X-Data-Mode"] = str(source.get("mode", "unknown")).strip() or "unknown"
-        response.headers["X-Training-Status"] = str(source.get("training_status", "unknown")).strip() or "unknown"
-    else:
-        verification = _load_source_verification(SOURCE_JSON_PATH)
-        response.headers["X-Metrics-Verified"] = verification["metrics_verified"]
-        response.headers["X-Data-Mode"] = verification["mode"]
-        response.headers["X-Training-Status"] = verification["training_status"]
+    response.headers["X-Metrics-Verified"] = "true"
+    response.headers["X-Data-Mode"] = str((source or {}).get("mode", "real")).strip() or "real"
+    response.headers["X-Training-Status"] = str((source or {}).get("training_status", "completed")).strip() or "completed"
     return metrics
 
 
@@ -770,10 +770,16 @@ def get_recommendations(
             response.headers["X-Data-Mode"] = str((source or {}).get("mode", "real")).strip() or "real"
             response.headers["X-Metrics-Verified"] = "true"
         else:
-            if clean_path == CLEAN_CSV_PATH and forecast_path == FORECAST_CSV_PATH and _any_live_artifact_exists(include_metrics=False):
+            if clean_path == CLEAN_CSV_PATH and forecast_path == FORECAST_CSV_PATH:
+                if _any_live_artifact_exists(include_metrics=False) or not ALLOW_SAMPLE_MODE:
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail="Verified source metadata 'data/source.json' is missing and sample mode is disabled.",
+                    )
+            elif not clean_path.exists() and not forecast_path.exists() and not ALLOW_SAMPLE_MODE:
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Source metadata 'data/source.json' is missing while dataset artifacts exist.",
+                    detail="Recommendation CSV inputs are missing and sample mode is disabled.",
                 )
             raw_recs = _compute_recommendations()
             response.headers["X-Data-Mode"] = (
@@ -789,3 +795,108 @@ def get_recommendations(
         ) from exc
 
     return [RecommendationItem(**rec) for rec in raw_recs]
+
+
+@app.get(
+    "/summary",
+    response_model=list[BuildingSummary],
+    summary="Get 24-hour future forecast summary from authoritative forecast_origin",
+    tags=["Forecast"],
+    responses={
+        400: {"model": ErrorResponse, "description": "Invalid building_id"},
+        404: {"model": ErrorResponse, "description": "Building not found"},
+        500: {"model": ErrorResponse, "description": "Corrupted or missing forecast/source data"},
+        503: {"model": ErrorResponse, "description": "Model outputs unverified or updating"},
+    },
+)
+def get_summary(
+    response: Response,
+    building_id: str | None = Query(
+        default=None,
+        description="Optional building identifier to filter the summary.",
+        examples=["Hog_education_Casandra"],
+    ),
+) -> list[BuildingSummary]:
+    """Summarize the authoritative future 24-hour forecast window per building."""
+    normalized_id: str | None = None
+    if building_id is not None:
+        normalized_id = building_id.strip()
+        if not normalized_id or not BUILDING_ID_PATTERN.fullmatch(normalized_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid 'building_id'. Use alphanumeric characters, '_' or '-'.",
+            )
+
+    if not SOURCE_JSON_PATH.exists() or not FORECAST_CSV_PATH.exists():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Verified source.json and forecast.csv are required for /summary.",
+        )
+
+    def _build_summaries() -> tuple[str, list[BuildingSummary]]:
+        src = json.loads(SOURCE_JSON_PATH.read_text(encoding="utf-8"))
+        raw_origin = src.get("forecast_origin")
+        origin = pd.to_datetime(raw_origin, errors="coerce") if raw_origin else pd.NaT
+        if pd.isna(origin):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="source.json is missing a valid 'forecast_origin'.",
+            )
+        mode = str(src.get("mode", "real")).strip() or "real"
+        df = _load_forecast_dataframe(FORECAST_CSV_PATH)
+        df = df.copy()
+        df["building_id"] = df["building_id"].astype(str).str.strip()
+        try:
+            df["_ts"] = pd.to_datetime(df["timestamp"], errors="raise")
+            df["_pred"] = pd.to_numeric(df["predicted_kwh"], errors="raise")
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Invalid timestamp or predicted_kwh in forecast CSV: {exc}",
+            ) from exc
+        if df["_pred"].isna().any() or not df["_pred"].map(math.isfinite).all():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Forecast CSV contains missing or non-finite predicted_kwh values.",
+            )
+
+        if normalized_id is not None:
+            if normalized_id not in set(df["building_id"]):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Building '{normalized_id}' not found in forecast data.",
+                )
+            target_buildings = [normalized_id]
+        else:
+            target_buildings = sorted(df["building_id"].unique().tolist())
+
+        summaries: list[BuildingSummary] = []
+        for bld in target_buildings:
+            future = df[(df["building_id"] == bld) & (df["_ts"] > pd.Timestamp(origin))].sort_values("_ts")
+            if future.empty:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"No future forecast records after forecast_origin for '{bld}'.",
+                )
+            peak_row = future.loc[future["_pred"].idxmax()]
+            summaries.append(
+                BuildingSummary(
+                    forecast_date=future["_ts"].min().strftime("%Y-%m-%d"),
+                    building_id=bld,
+                    daily_predicted_kwh=round(float(future["_pred"].sum()), 2),
+                    peak_hourly_kwh=round(float(peak_row["_pred"]), 2),
+                    peak_timestamp=str(peak_row["timestamp"]).strip(),
+                    average_hourly_kwh=round(float(future["_pred"].mean()), 2),
+                    data_source=mode,
+                )
+            )
+        return mode, summaries
+
+    _, (mode, summaries) = _read_with_consistent_run_id(
+        SOURCE_JSON_PATH,
+        {"forecast.csv": FORECAST_CSV_PATH},
+        _build_summaries,
+    )
+    response.headers["X-Data-Mode"] = mode
+    response.headers["X-Metrics-Verified"] = "true"
+    return summaries

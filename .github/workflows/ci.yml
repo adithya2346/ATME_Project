@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "integration/**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify dependency compatibility
+        run: python -m pip check
+
+      - name: Verify committed data contracts and model artifact checksums
+        run: |
+          python - <<'PY'
+          import hashlib, json, pandas as pd
+          from pathlib import Path
+          from model.validate import validate_outputs
+
+          clean = pd.read_csv("data/clean.csv", parse_dates=["timestamp"])
+          forecast = pd.read_csv("data/forecast.csv", parse_dates=["timestamp"])
+          metrics = json.loads(Path("data/metrics.json").read_text(encoding="utf-8"))
+          source = json.loads(Path("data/source.json").read_text(encoding="utf-8"))
+
+          assert source["training_status"] == "completed"
+          assert source["metrics_verified"] is True
+          validate_outputs(clean, forecast, metrics, source)
+
+          repro = json.loads(Path("model/artifacts/reproducibility.json").read_text(encoding="utf-8"))["identical_sha256"]
+          for rel_path, expected in repro.items():
+              actual = hashlib.sha256(Path(rel_path).read_bytes()).hexdigest()
+              assert actual == expected, f"SHA-256 mismatch for {rel_path}: {actual} != {expected}"
+          print(f"Verified contracts ({len(clean)} clean, {len(forecast)} forecast) and {len(repro)} SHA-256 digests.")
+          PY
+
+      - name: Run full pytest suite (Member 1 + Member 2 + integration)
+        run: python -m pytest -v

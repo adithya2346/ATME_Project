@@ -14,7 +14,7 @@ from typing import Any
 import pandas as pd
 
 from recommend import config
-from recommend.savings import estimate_savings
+from recommend.savings import calculate_co2_reduction_kg, estimate_savings
 
 REQUIRED_CLEAN_COLUMNS: set[str] = {"timestamp", "building_id", "kwh", "temp_c"}
 REQUIRED_FORECAST_COLUMNS: set[str] = {
@@ -170,15 +170,20 @@ def _rule_night_time_waste(
         1.0,
         (clean_df["timestamp"].max() - clean_df["timestamp"].min()).total_seconds() / 86400.0 + (1.0 / 24.0),
     )
-    est_daily_kwh = (excess_total_kwh * config.NIGHT_SAVING_CAPTURE_FACTOR) / days_span
+    est_total_kwh = excess_total_kwh * config.NIGHT_SAVING_CAPTURE_FACTOR
+    est_daily_kwh = est_total_kwh / days_span
+    est_monthly_kwh = est_daily_kwh * 30.0
+    est_co2_kg = calculate_co2_reduction_kg(est_total_kwh)
 
     reason = (
         f"Average night-time consumption ({night_avg_kwh:.2f} kWh during "
         f"{config.NIGHT_HOURS_START:02d}:00-{config.NIGHT_HOURS_END:02d}:59) exceeds "
         f"{config.NIGHT_BASELINE_RATIO_THRESHOLD:.0%} of the daytime median baseline "
         f"({baseline_kwh:.2f} kWh) over {days_span:.0f} historical days ({start_str} to {end_str}). "
-        f"Hypothetical estimate assuming {config.NIGHT_SAVING_CAPTURE_FACTOR:.0%} capture at "
-        f"INR {tariff:.2f}/kWh: ~{est_daily_kwh:.1f} kWh/day (historical-period total, not measured savings). "
+        f"Hypothetical illustrative estimate ({config.NIGHT_SAVING_CAPTURE_FACTOR:.0%} capture, "
+        f"INR {tariff:.2f}/kWh, {config.CO2_EMISSION_FACTOR_KG_PER_KWH:.2f} kg CO2/kWh): "
+        f"~{est_daily_kwh:.1f} kWh/day, ~{est_monthly_kwh:.1f} kWh/month, "
+        f"~{est_co2_kg:.1f} kg CO2 avoided over historical period (not measured or guaranteed savings). "
         "Check HVAC setbacks, lighting schedules, and idle equipment."
     )
     return _build_recommendation(
@@ -289,15 +294,21 @@ def _rule_weekend_waste(
         1.0,
         (clean_df["timestamp"].max() - clean_df["timestamp"].min()).total_seconds() / 86400.0 + (1.0 / 24.0),
     )
-    est_daily_kwh = (excess_total_kwh * config.WEEKEND_SAVING_CAPTURE_FACTOR) / days_span
+    est_total_kwh = excess_total_kwh * config.WEEKEND_SAVING_CAPTURE_FACTOR
+    est_daily_kwh = est_total_kwh / days_span
+    est_monthly_kwh = est_daily_kwh * 30.0
+    est_co2_kg = calculate_co2_reduction_kg(est_total_kwh)
     ratio_pct = (weekend_avg / weekday_avg) * 100.0
     reason = (
         f"Weekend average consumption ({weekend_avg:.2f} kWh) is {ratio_pct:.1f}% of "
         f"weekday average ({weekday_avg:.2f} kWh), exceeding the "
         f"{config.WEEKEND_TO_WEEKDAY_RATIO_THRESHOLD:.0%} threshold over {days_span:.0f} historical days "
-        f"({start_str} to {end_str}). Hypothetical estimate assuming {config.WEEKEND_SAVING_CAPTURE_FACTOR:.0%} "
-        f"capture at INR {tariff:.2f}/kWh (excluding night hours): ~{est_daily_kwh:.1f} kWh/day "
-        "(historical-period total, not measured savings). Review weekend HVAC and plug-load schedules."
+        f"({start_str} to {end_str}). Hypothetical illustrative estimate "
+        f"({config.WEEKEND_SAVING_CAPTURE_FACTOR:.0%} capture, INR {tariff:.2f}/kWh, "
+        f"{config.CO2_EMISSION_FACTOR_KG_PER_KWH:.2f} kg CO2/kWh, excluding night hours): "
+        f"~{est_daily_kwh:.1f} kWh/day, ~{est_monthly_kwh:.1f} kWh/month, "
+        f"~{est_co2_kg:.1f} kg CO2 avoided over historical period (not measured or guaranteed savings). "
+        "Review weekend HVAC and plug-load schedules."
     )
     return _build_recommendation(
         title="Curb Elevated Weekend Energy Consumption",
@@ -352,11 +363,15 @@ def _rule_unusual_spikes(
     max_spike_kwh = float(spikes_df.loc[max_idx, "kwh"])
     max_spike_ts = spikes_df.loc[max_idx, "timestamp"].strftime("%Y-%m-%d %H:%M")
 
+    est_total_kwh = excess_total * config.ANOMALY_SAVING_CAPTURE_FACTOR
+    est_co2_kg = calculate_co2_reduction_kg(est_total_kwh)
+
     reason = (
         f"Detected {len(spikes_df)} isolated consumption spike(s) significantly above the "
         f"historical median ({overall_median:.2f} kWh), peaking at {max_spike_kwh:.2f} kWh on "
-        f"{max_spike_ts}. Hypothetical estimate assuming {config.ANOMALY_SAVING_CAPTURE_FACTOR:.0%} "
-        f"avoidable excess at INR {tariff:.2f}/kWh (not measured savings). "
+        f"{max_spike_ts}. Hypothetical illustrative estimate ({config.ANOMALY_SAVING_CAPTURE_FACTOR:.0%} "
+        f"avoidable excess, INR {tariff:.2f}/kWh, {config.CO2_EMISSION_FACTOR_KG_PER_KWH:.2f} kg CO2/kWh): "
+        f"~{est_co2_kg:.1f} kg CO2 avoided across detected event(s) (not measured or guaranteed savings). "
         "Inspect for equipment faults, simultaneous startups, or sensor anomalies."
     )
     spike_timestamps = set(spikes_df["timestamp"])
