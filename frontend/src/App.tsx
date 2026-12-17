@@ -24,8 +24,9 @@ import {
   RecommendationResponse,
   V1Building,
   api,
+  cookieSessionKey,
 } from "./lib/api";
-import { readSession } from "./lib/session";
+import { scrubLegacySessionStorage, sessionFromMe } from "./lib/session";
 import { Backdrop, LogoMark, StatusBadge } from "./components/EnergixBrand";
 import OnboardingWizard from "./components/OnboardingWizard";
 import { LocationWeatherProvider } from "./context/LocationWeatherContext";
@@ -133,13 +134,29 @@ class RootErrorBoundary extends React.Component<
 }
 
 export default function App() {
-  const [session, setSession] = useState<AuthSession | null>(() => {
-    try {
-      return readSession(localStorage.getItem("energix_session"));
-    } catch {
-      return null;
-    }
-  });
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
+
+  useEffect(() => {
+    scrubLegacySessionStorage();
+    let active = true;
+    api
+      .me()
+      .then((me) => {
+        if (!active) return;
+        setSession(sessionFromMe(me));
+      })
+      .catch(() => {
+        if (!active) return;
+        setSession(null);
+      })
+      .finally(() => {
+        if (active) setSessionChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <RootErrorBoundary>
@@ -148,6 +165,7 @@ export default function App() {
           <Workspace
             key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
             session={session}
+            sessionChecked={sessionChecked}
             setSession={setSession}
           />
         </LocationWeatherProvider>
@@ -158,9 +176,11 @@ export default function App() {
 
 function Workspace({
   session,
+  sessionChecked,
   setSession,
 }: {
   session: AuthSession | null;
+  sessionChecked: boolean;
   setSession: React.Dispatch<React.SetStateAction<AuthSession | null>>;
 }) {
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -201,7 +221,7 @@ function Workspace({
     if (session?.token) {
       await api.logout(session.token).catch(() => {});
     }
-    localStorage.removeItem("energix_session");
+    scrubLegacySessionStorage();
     queryClient.clear();
     setSession(null);
     setBuildings([]);
@@ -322,6 +342,16 @@ function Workspace({
   };
 
   if (!session) {
+    if (!sessionChecked) {
+      return (
+        <div className="min-h-screen bg-background text-foreground relative flex items-center justify-center px-4">
+          <Backdrop />
+          <div role="status" className="glass-panel rounded-2xl px-5 py-4 text-xs text-muted-foreground">
+            Verifying session…
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-background text-foreground relative">
         <Backdrop />
@@ -363,8 +393,8 @@ function Workspace({
                     authMode === "login"
                       ? await api.login(email.trim(), password)
                       : await api.register({ email: email.trim(), password, full_name: fullName.trim(), organization_name: orgName.trim() });
-                  const next: AuthSession = { token: res.access_token, user: res.user };
-                  localStorage.setItem("energix_session", JSON.stringify(next));
+                  const next: AuthSession = { token: cookieSessionKey(res.user), user: res.user };
+                  scrubLegacySessionStorage();
                   setSession(next);
                 } catch (ex) {
                   setAuthError((ex as Error).message);

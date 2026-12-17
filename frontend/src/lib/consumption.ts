@@ -10,7 +10,11 @@ export interface ConsumptionSummary {
 export type Filters = { start?: string; end?: string; mode: string };
 async function fetchConsumption(token: string, buildingId: string, filters: Filters, csv = false, signal?: AbortSignal) {
   const query = new URLSearchParams(Object.entries(filters).filter((entry): entry is [string, string] => Boolean(entry[1])));
-  const response = await fetch(`${API_BASE_URL}/api/v1/consumption/${encodeURIComponent(buildingId)}${csv ? '/export.csv' : ''}?${query}`, { headers: { Authorization: `Bearer ${token}` }, signal });
+  const headers: Record<string, string> = {};
+  if (token && !token.startsWith('cookie:')) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const response = await fetch(`${API_BASE_URL}/api/v1/consumption/${encodeURIComponent(buildingId)}${csv ? '/export.csv' : ''}?${query}`, { credentials: 'include', headers, signal });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new ApiError(response.status, body?.detail || `Request failed (${response.status})`);

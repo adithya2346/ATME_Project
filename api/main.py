@@ -151,7 +151,7 @@ class ErrorResponse(BaseModel):
 def _configured_cors_origins() -> list[str]:
     raw = os.getenv("ENERGIX_ALLOWED_ORIGINS") or os.getenv("ENERGIX_CORS_ORIGINS", "")
     if raw.strip():
-        origins = [item.strip() for item in raw.split(",") if item.strip()]
+        origins = [item.strip() for item in raw.split(",") if item.strip() and item.strip() != "*"]
         if origins:
             return origins
     return list(DEFAULT_CORS_ORIGINS)
@@ -182,13 +182,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Restrict CORS to configured local development origins by default (no wildcard '*').
+# Restrict CORS to explicit origin allowlist & headers (required when allow_credentials=True).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_configured_cors_origins(),
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-CSRF-Token", "X-Auth-Transport"],
 )
 
 app.include_router(realtime_router)

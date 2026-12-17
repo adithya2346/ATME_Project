@@ -2,7 +2,7 @@
 
 | ID | Severity | Area | Status | Planned Stage | Remediation Summary & Verification Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| F-01 | HIGH | Bearer JWT in `localStorage` | NOT STARTED | Stage 1 | Migrate browser auth to `HttpOnly` cookie + double-submit CSRF + Vite proxy; remove `localStorage` token persistence |
+| F-01 | HIGH | Bearer JWT in `localStorage` | VERIFIED | Stage 1 | Migrated browser auth to `HttpOnly` `energix_session` cookie + rotated `energix_csrf` double-submit CSRF + Vite same-origin proxy + strict CORS (`allow_credentials=True`, explicit origin/header allowlists); scrubbed legacy `localStorage` credentials. Verified by `test_stage1_auth_security.py`, `App.test.tsx`, `session.test.ts` |
 | F-02 | HIGH | State-only tab navigation | NOT STARTED | Stage 2 | Replace state-only `page` switching with History API URL routing + `?building=` / `?job=` restore |
 | F-03 | HIGH | Missing `<h1>` on 9/10 pages | NOT STARTED | Stage 5 | Add visible page-level `<h1>` + heading hierarchy on every view |
 | F-04 | HIGH | Unlabeled form controls | NOT STARTED | Stage 5 | Add explicit `<label>` / `aria-label` + error `aria-describedby` on all Auth, Buildings, Meters, Appliances, Settings inputs |

@@ -8,9 +8,35 @@ import type { EnergyAnalysisJobResponse, EnergyUserDetailsForm } from "../types/
 
 const RAW_API_BASE = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL?.trim();
 export const API_BASE_URL =
-  RAW_API_BASE === "/"
+  !RAW_API_BASE || RAW_API_BASE === "/"
     ? ""
-    : RAW_API_BASE?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
+    : RAW_API_BASE.replace(/\/+$/, "");
+
+let _csrfFallback: string | null = null;
+
+export function getCookieValue(name: string): string | null {
+  if (typeof document === "undefined" || !document.cookie) return null;
+  const target = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(target)) {
+      return decodeURIComponent(trimmed.slice(target.length));
+    }
+  }
+  return null;
+}
+
+export function getCsrfToken(): string | null {
+  return getCookieValue("energix_csrf") || _csrfFallback;
+}
+
+export function setCsrfFallback(token: string | null): void {
+  _csrfFallback = token;
+}
+
+export function cookieSessionKey(user: AuthSession["user"]): string {
+  return `cookie:${user.org_id}:${user.id}`;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -146,12 +172,23 @@ async function request<T>(
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string> | undefined),
   };
-  if (token) {
+  if (token && !token.startsWith("cookie:")) {
     headers["Authorization"] = `Bearer ${token}`;
+  }
+  const method = (options.method || "GET").toUpperCase();
+  if (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") {
+    const csrf = getCsrfToken();
+    if (csrf && !headers["X-CSRF-Token"]) {
+      headers["X-CSRF-Token"] = csrf;
+    }
   }
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      credentials: "include",
+      headers,
+    });
   } catch (err) {
     const displayOrigin =
       API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "same-origin");
@@ -184,20 +221,40 @@ export const api = {
     request<Array<{ timestamp: string; actual_kwh: number | null; predicted_kwh: number }>>(
       `/forecast?building_id=${encodeURIComponent(bid)}`
     ),
-  login: (email: string, password: string) =>
-    request<{ access_token: string; user: AuthSession["user"] }>("/api/v1/auth/login", {
+  login: async (email: string, password: string) => {
+    const res = await request<{ csrf_token?: string; user: AuthSession["user"] }>("/api/v1/auth/login", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Auth-Transport": "cookie" },
       body: JSON.stringify({ email, password }),
-    }),
-  register: (payload: { email: string; password: string; full_name: string; organization_name: string }) =>
-    request<{ access_token: string; user: AuthSession["user"] }>("/api/v1/auth/register", {
+    });
+    if (res.csrf_token) setCsrfFallback(res.csrf_token);
+    return res;
+  },
+  register: async (payload: { email: string; password: string; full_name: string; organization_name: string }) => {
+    const res = await request<{ csrf_token?: string; user: AuthSession["user"] }>("/api/v1/auth/register", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Auth-Transport": "cookie" },
       body: JSON.stringify(payload),
-    }),
-  logout: (token: string) =>
-    request<{ status: string }>("/api/v1/auth/logout", { method: "POST" }, token),
+    });
+    if (res.csrf_token) setCsrfFallback(res.csrf_token);
+    return res;
+  },
+  me: () =>
+    request<{
+      actor_id: string;
+      org_id: string;
+      role: string;
+      credential_type: string;
+      email?: string | null;
+      full_name?: string | null;
+    }>("/api/v1/auth/me"),
+  logout: async (token?: string) => {
+    try {
+      return await request<{ status: string }>("/api/v1/auth/logout", { method: "POST" }, token);
+    } finally {
+      setCsrfFallback(null);
+    }
+  },
   reverseGeocode: (token: string, payload: { latitude: number; longitude: number }) =>
     request<ReverseGeocodeResult>(
       "/api/v1/location/reverse-geocode",
@@ -385,8 +442,13 @@ export const api = {
     if (params.mode) qs.set("mode", params.mode);
     if (params.start) qs.set("start", params.start);
     if (params.end) qs.set("end", params.end);
+    const headers: Record<string, string> = {};
+    if (token && !token.startsWith("cookie:")) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
     const res = await fetch(`${API_BASE_URL}/api/v1/reports/${encodeURIComponent(bid)}/export?${qs.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
+      headers,
     });
     if (!res.ok) throw new ApiError(res.status, await res.text());
     const blob = await res.blob();
@@ -502,8 +564,13 @@ export const api = {
   getEnergyAnalysisJob: (token: string, jobId: string) =>
     request<EnergyAnalysisJobResponse>(`/api/v1/energy/analyze/${encodeURIComponent(jobId)}`, {}, token),
   fetchEnergySampleCsv: async (token: string, kind: "hourly" | "residential_1min"): Promise<File> => {
+    const headers: Record<string, string> = {};
+    if (token && !token.startsWith("cookie:")) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
     const res = await fetch(`${API_BASE_URL}/api/v1/energy/sample-csv?kind=${encodeURIComponent(kind)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
+      headers,
     });
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;

@@ -16,3 +16,7 @@
   - `npm run test -- --run`: `8 files, 24 passed (20.19s)`
   - `npm run build`: clean (`4.62s`, `vendor-charts` `475.18 kB`, `vendor-react` `229.45 kB`, `index` `38.82 kB`, `EnergyIntelligencePage` `32.69 kB`)
   - `npm audit`: `found 0 vulnerabilities`
+
+## Stage 1 — Auth Cookies, CSRF & Same-Origin Proxy (`F-01`)
+- `.\model\.venv\Scripts\python.exe -m pytest tests/test_stage1_auth_security.py tests/test_v1_api_postgres.py tests/test_core_journey_e2e.py -q`: **5 passed** (`15.83s`). Verified: cookie-only `X-Auth-Transport: cookie` omits `access_token` from response JSON, sets `HttpOnly`/`SameSite=Lax` + rotated CSRF token, enforces constant-time CSRF check (`403` on missing/mismatched), recovers session via `/auth/me`, blocks cross-org `403`, revokes JWT `jti` on `/auth/logout` (`401` on replay), rejects expired tokens (`401`), enforces `Secure=True` in production/HTTPS, preserves `Authorization: Bearer` compatibility.
+- `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`8 files, 24 passed in 20.68s`), `npm run build` (`4.73s`).

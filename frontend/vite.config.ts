@@ -6,6 +6,18 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
+    proxy: {
+      "/api": "http://127.0.0.1:8000",
+      "/buildings": "http://127.0.0.1:8000",
+      "/forecast": "http://127.0.0.1:8000",
+      "/recommendations": "http://127.0.0.1:8000",
+      "/metrics": "http://127.0.0.1:8000",
+      "/summary": "http://127.0.0.1:8000",
+      "/status": "http://127.0.0.1:8000",
+      "/replay": "http://127.0.0.1:8000",
+      "/docs": "http://127.0.0.1:8000",
+      "/openapi.json": "http://127.0.0.1:8000",
+    },
   },
   build: {
     rollupOptions: {
