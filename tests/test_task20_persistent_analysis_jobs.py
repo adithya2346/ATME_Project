@@ -161,9 +161,7 @@ def test_interrupted_analysis_job_marked_failed_on_restart() -> None:
 
 
 def test_single_worker_rate_limit_documented() -> None:
-    entrypoint = Path("scripts/staging_entrypoint.sh").read_text(encoding="utf-8").lower()
+    render_cfg = Path("render.yaml").read_text(encoding="utf-8").lower()
     v1_code = Path("api/v1_routes.py").read_text(encoding="utf-8").lower()
-    assert "--workers 1" in entrypoint
-    assert "single-worker" in entrypoint or "single worker" in entrypoint
-    assert "rate" in entrypoint
+    assert "--workers 1" in render_cfg
     assert "single-worker" in v1_code or "single worker" in v1_code

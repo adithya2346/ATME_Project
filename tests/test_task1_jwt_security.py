@@ -64,6 +64,7 @@ def test_jwt_secret_ephemeral_fallback_only_with_dev_flag_and_random_per_process
 
 
 def test_no_default_db_password_in_code_or_env_example(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("ENERGIX_DATABASE_URL", raising=False)
     monkeypatch.delenv("ENERGIX_TEST_DATABASE_URL", raising=False)
     with pytest.raises(RuntimeError):
@@ -78,6 +79,3 @@ def test_no_default_db_password_in_code_or_env_example(monkeypatch: pytest.Monke
     assert "ENERGIX_API_KEY=\n" in env_ex
     assert "energix_dev_change_me" not in env_ex
     assert "replace-with-strong-random" not in env_ex
-
-    compose_local = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "127.0.0.1:5432:5432" in compose_local

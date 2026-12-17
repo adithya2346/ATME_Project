@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from urllib.parse import parse_qs, urlparse
 
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -22,24 +23,55 @@ CATEGORIES_SEED: tuple[tuple[str, str], ...] = (
 )
 
 
-def get_database_url() -> str:
-    """Resolve explicit ENERGIX_DATABASE_URL without embedded credentials or silent SQLite fallback."""
-    url = (os.getenv("ENERGIX_DATABASE_URL") or "").strip()
-    if not url:
-        raise RuntimeError("ENERGIX_DATABASE_URL must be configured explicitly (e.g. postgresql+psycopg://...).")
-    env = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
-    if env in ("production", "prod", "staging", "stage") and url.lower().startswith("sqlite"):
-        raise RuntimeError("SQLite is not permitted in staging or production; configure PostgreSQL.")
+def _normalize_postgres_url(url: str) -> str:
+    """Normalize postgres:// or postgresql:// URLs to SQLAlchemy psycopg3 driver."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
     return url
 
 
+def _resolve_ssl_connect_args(url: str) -> dict[str, str]:
+    """Configure PostgreSQL SSL for remote/Supabase hosts while keeping local Postgres compatible."""
+    if url.lower().startswith("sqlite"):
+        return {}
+    parsed = urlparse(url)
+    qs = parse_qs(parsed.query)
+    if "sslmode" in qs:
+        return {}
+    explicit_ssl = (os.getenv("ENERGIX_DB_SSLMODE") or "").strip()
+    if explicit_ssl:
+        return {"sslmode": explicit_ssl}
+    host = (parsed.hostname or "").strip().lower()
+    if host in {"", "127.0.0.1", "localhost", "::1", "postgres"}:
+        return {}
+    return {"sslmode": "require"}
+
+
+def get_database_url() -> str:
+    """Resolve DATABASE_URL or ENERGIX_DATABASE_URL without embedded credentials or silent SQLite fallback."""
+    url = (os.getenv("DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
+    if not url:
+        raise RuntimeError(
+            "DATABASE_URL or ENERGIX_DATABASE_URL must be configured explicitly (e.g. postgresql+psycopg://...)."
+        )
+    env = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
+    if env in ("production", "prod", "staging", "stage") and url.lower().startswith("sqlite"):
+        raise RuntimeError("SQLite is not permitted in staging or production; configure PostgreSQL.")
+    return _normalize_postgres_url(url)
+
+
 def build_engine(database_url: str | None = None) -> Engine:
-    url = database_url or get_database_url()
+    url = _normalize_postgres_url(database_url.strip()) if database_url else get_database_url()
+    connect_args = _resolve_ssl_connect_args(url)
     return create_engine(
         url,
         pool_pre_ping=True,
         pool_size=5,
         max_overflow=10,
+        pool_recycle=300,
+        connect_args=connect_args,
         future=True,
     )
 

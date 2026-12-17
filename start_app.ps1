@@ -79,7 +79,7 @@ try {
     }
     & $PythonExe @PyPrefix -m alembic upgrade head
     if ($LASTEXITCODE -ne 0) {
-        throw "PostgreSQL unavailable or migration failed. Start Docker service ('docker compose up -d') or check ENERGIX_DATABASE_URL."
+        throw "PostgreSQL unavailable or migration failed. Ensure local PostgreSQL 16 is running and check ENERGIX_DATABASE_URL."
     }
 
     Write-Host "Starting FastAPI backend on http://127.0.0.1:8000 ..."

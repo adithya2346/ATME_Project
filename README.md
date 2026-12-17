@@ -15,14 +15,15 @@ Full-stack multi-domain electricity forecasting, guided real-data onboarding, an
 
 > **Honest Scope Disclosures:** External datasets (BDG2, UCI ID 235, UCI ID 851) are historical records, NOT live ATME campus meter hardware. Physical submeter plugs and real-time campus meter feeds remain unverified in hardware (TCP/HTTP gateway probes fail explicitly as `UNREACHABLE` when offline).
 
-## Setup and Execution (Python 3.11 + PostgreSQL 16 + Node 22)
+## Setup and Execution (Python 3.11 + PostgreSQL 16 + Node 22 — No Docker Required)
 
-1. **Start PostgreSQL 16 & run Alembic migrations:**
+1. **Configure PostgreSQL 16 & run Alembic migrations:**
+   Install PostgreSQL 16 locally (or use a managed PostgreSQL database such as Render Postgres), set `ENERGIX_DATABASE_URL`, and apply migrations:
    ```powershell
-   docker compose up -d
+   $env:ENERGIX_DATABASE_URL="postgresql+psycopg://<user>:<password>@127.0.0.1:5432/energix"
    .\model\.venv\Scripts\python.exe -m alembic upgrade head
    ```
-   Default local connection URL (`docker-compose.yml`): `postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix` (override via `ENERGIX_DATABASE_URL`). See `.env.example` for all supported configuration variables.
+   See `.env.example` for all supported configuration variables (`ENERGIX_JWT_SECRET`, `ENERGIX_ALLOWED_ORIGINS`, etc.).
 
 2. **Install Python dependencies & run full test suite:**
    ```powershell
@@ -40,6 +41,11 @@ Full-stack multi-domain electricity forecasting, guided real-data onboarding, an
    cd frontend; npm install; npm run lint; npm run test; npm run build; npm run dev -- --host 127.0.0.1 --port 5173
    ```
 
+3. **Render Backend Deployment (`render.yaml`):**
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `uvicorn api.main:app --host 0.0.0.0 --port $PORT --workers 1`
+   - **Required Render Environment Variables:** `ENERGIX_ENV=production`, `ENERGIX_DATABASE_URL` (Render PostgreSQL connection string), `ENERGIX_JWT_SECRET` (random >=32 chars), `ENERGIX_ALLOWED_ORIGINS` (your frontend origin URLs). Run `python -m alembic upgrade head` against your Render database before serving traffic.
+
 3. **Optional Training & Notebook Scripts:**
    ```powershell
    .\model\.venv\Scripts\python.exe -m model.run                  # Preserved legacy Hog BDG2 pipeline
@@ -54,7 +60,7 @@ Full-stack multi-domain electricity forecasting, guided real-data onboarding, an
 
 ```text
 .github/workflows/ci.yml       Python 3.11 + PostgreSQL 16 + Alembic + Pytest + React Vite CI
-docker-compose.yml             Local PostgreSQL 16 container (energix)
+render.yaml                    Render Web Service deployment blueprint (FastAPI backend)
 alembic/versions/              Schema migrations: 0001 through 0005_job_organization_id
 db/                            SQLAlchemy 2.x ORM models, session readiness, repositories, SQLite migrator
 universal/                     Part A datasets, preprocessing, classifier, LightGBM/Ridge forecaster, industrial, anomaly, optimization

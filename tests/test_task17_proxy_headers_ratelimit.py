@@ -49,13 +49,11 @@ async def _call_asgi(asgi_app, *, client_ip: str, path: str, headers: list[tuple
     return status_code, b"".join(body_chunks)
 
 
-def test_staging_entrypoint_and_compose_trust_caddy_only() -> None:
-    entrypoint = (REPO_ROOT / "scripts" / "staging_entrypoint.sh").read_text(encoding="utf-8")
-    compose = (REPO_ROOT / "docker-compose.staging.yml").read_text(encoding="utf-8")
-    assert "--forwarded-allow-ips" in entrypoint
-    assert "172.28.42.10" in entrypoint
-    assert "172.28.42.10" in compose
-    assert "FORWARDED_ALLOW_IPS" in compose
+def test_render_config_uses_single_worker_uvicorn() -> None:
+    render_cfg = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
+    assert "uvicorn api.main:app" in render_cfg
+    assert "--workers 1" in render_cfg
+    assert "sync: false" in render_cfg
 
 
 def test_two_clients_behind_caddy_and_spoofed_xff_rate_limit(monkeypatch) -> None:
