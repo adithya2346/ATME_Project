@@ -198,9 +198,21 @@ export default function ForecastPage({
 
         {forecast && (
           <div className="rounded-xl border border-hairline bg-surface/70 p-3 text-xs space-y-1">
-            <div>
-              Model used: <span className="font-mono text-glow">{forecast.model_id}</span> · Origin:{" "}
-              {formatTimestampWithZone(forecast.forecast_origin_utc, selectedBuilding?.timezone)} · Version #{forecast.version}
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Model used: <span className="font-mono text-glow">{forecast.model_id}</span> · Origin:{" "}
+                {formatTimestampWithZone(forecast.forecast_origin_utc, selectedBuilding?.timezone)} · Version #{forecast.version}
+              </span>
+              {forecast.confidence_level === "low_confidence" && (
+                <span className="rounded-full border border-amber/40 bg-amber/10 px-2 py-0.5 text-[11px] font-medium text-amber">
+                  Low confidence (&lt;24h history)
+                </span>
+              )}
+              {forecast.method_used && (
+                <span className="rounded-full border border-hairline bg-background px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                  {forecast.method_used}
+                </span>
+              )}
             </div>
             {forecast.routing_reason && <div className="text-muted-foreground">Routing note: {forecast.routing_reason}</div>}
           </div>

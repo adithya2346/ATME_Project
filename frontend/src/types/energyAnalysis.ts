@@ -47,6 +47,9 @@ export interface EnergyDailyForecast {
 
 export interface EnergyForecastResult {
   model_used: string;
+  method_used?: string;
+  confidence_level?: "normal" | "degraded" | "low";
+  data_regime?: "normal" | "degraded" | "limited_history";
   history_hours_used: number;
   seven_day_supported: boolean;
   seven_day_note: string;

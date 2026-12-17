@@ -202,6 +202,10 @@ def preprocess_uploaded_csv(
     positive_diffs = diffs[diffs > 0]
     sampling_interval_s = int(round(float(positive_diffs.median()))) if not positive_diffs.empty else 3600
     sampling_interval_s = max(1, sampling_interval_s)
+    if sampling_interval_s > 3600:
+        raise ValueError(
+            f"Hourly or finer data is required (detected sampling interval {sampling_interval_s}s exceeds 3600s)."
+        )
     interval_hours = float(sampling_interval_s) / 3600.0
 
     if native_unit == "kWh":
@@ -223,21 +227,23 @@ def preprocess_uploaded_csv(
     # Mark empty resampled hours back to NaN (resample sum fills empty bins with 0.0!)
     counts_per_hour = work.set_index("timestamp_utc")["energy_kwh"].resample("1h").count()
     hourly_indexed.loc[counts_per_hour == 0, "energy_kwh"] = np.nan
-    # Trim incomplete leading/trailing partial hours on 1-minute telemetry so hourly sum is unbiased
-    if sampling_interval_s <= 60 and len(hourly_indexed) > 4:
+    if sampling_interval_s < 3600:
+        # Exclude any sub-hourly resampled hour with fewer than half the expected samples
         expected_per_hr = max(1, int(round(3600.0 / sampling_interval_s)))
-        partial_mask = (counts_per_hour > 0) & (counts_per_hour < expected_per_hr * 0.5)
-        if partial_mask.iloc[0]:
-            hourly_indexed = hourly_indexed.iloc[1:]
-        if not hourly_indexed.empty and partial_mask.loc[hourly_indexed.index[-1]]:
-            hourly_indexed = hourly_indexed.iloc[:-1]
-    hourly_indexed["energy_kwh"] = hourly_indexed["energy_kwh"].ffill(limit=3)
+        insufficient_mask = counts_per_hour < (expected_per_hr * 0.5)
+        hourly_indexed.loc[insufficient_mask, "energy_kwh"] = np.nan
+    else:
+        hourly_indexed["energy_kwh"] = hourly_indexed["energy_kwh"].ffill(limit=3)
     hourly_indexed = hourly_indexed.dropna(subset=["energy_kwh"]).reset_index()
+    if len(hourly_indexed) < 2:
+        raise ValueError("At least 2 valid hourly readings are required after resampling.")
 
     hourly_indexed["timestamp_utc"] = pd.to_datetime(hourly_indexed["timestamp_utc"], utc=True).dt.strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
     hourly_indexed["timezone"] = timezone_name
+    if len(_contiguous_tail(hourly_indexed)) < 2:
+        raise ValueError("At least 2 contiguous hourly readings are required after resampling.")
 
     # High-frequency frame preserved ONLY when uploaded resolution <= 60s
     high_freq_df: pd.DataFrame | None = None
@@ -303,6 +309,8 @@ def run_xgboost_forecast_step(
     """Step 1: Execute trained XGBoost universal model (or cold-start prior if <24h history) over preprocessed history."""
     fc_engine = forecaster or get_shared_forecaster()
     contiguous = _contiguous_tail(prep.hourly_df)
+    if len(contiguous) < 2:
+        raise ValueError("At least 2 contiguous hourly readings are required after resampling.")
     last_ts = pd.to_datetime(contiguous["timestamp_utc"].iloc[-1], utc=True)
     recent_med = float(contiguous["energy_kwh"].median())
 
@@ -321,9 +329,15 @@ def run_xgboost_forecast_step(
             model_family="xgboost",
         )
         method = str(df_24["method"].iloc[0])
+        if len(contiguous) >= 192:
+            data_regime = "normal"
+            confidence_level = "normal"
+        else:
+            data_regime = "degraded"
+            confidence_level = "degraded"
     else:
         targets_24 = _next_24_ts(last_ts)
-        df_24 = fc_engine.predict_cold_start(
+        df_24 = fc_engine.predict_cold_start_24h(
             target_timestamps_utc=targets_24,
             building_category=prep.building_category,
             floor_area_m2=prep.floor_area_m2,
@@ -331,6 +345,8 @@ def run_xgboost_forecast_step(
             recent_median_kwh=recent_med,
         )
         method = str(df_24["method"].iloc[0])
+        data_regime = "limited_history"
+        confidence_level = "low"
 
     hourly_24 = [
         {
@@ -436,6 +452,9 @@ def run_xgboost_forecast_step(
 
     return {
         "model_used": method,
+        "method_used": method,
+        "confidence_level": confidence_level,
+        "data_regime": data_regime,
         "history_hours_used": int(len(contiguous)),
         "seven_day_supported": seven_day_supported,
         "seven_day_note": (

@@ -119,6 +119,9 @@ export interface ForecastResponse {
   forecast_origin_utc: string;
   degraded: boolean;
   status: string;
+  confidence_level?: string;
+  method_used?: string;
+  history_regime?: string;
   points: Array<{
     timestamp_utc: string;
     timestamp_local: string;

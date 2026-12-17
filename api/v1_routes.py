@@ -1160,18 +1160,20 @@ def v1_generate_forecast(
     routing_reason = f"Global {selected_family.upper()} model selected ({elig.valid_history_hours}h observed)."
     preds_df: pd.DataFrame
 
-    if not elig.eligible_for_global:
+    if elig.valid_history_hours < 24:
         med = float(hist_df["energy_kwh"].median())
         preds_df = pd.DataFrame(
             {
                 "timestamp_utc": target_strs,
                 "predicted_kwh": [max(0.0, med)] * 24,
-                "method": ["cold_start_median_limited_history"] * 24,
+                "method": ["domain_median_baseline"] * 24,
                 "baseline_week_kwh": [None] * 24,
             }
         )
-        model_used = "cold_start_limited_history"
-        routing_reason = f"Limited history ({elig.valid_history_hours}h < 192h warmup required for universal lags); median fallback used."
+        model_used = "domain_median_baseline"
+        confidence_level = "low"
+        data_regime = "limited_history"
+        routing_reason = f"Limited history ({elig.valid_history_hours}h < 24h); low-confidence domain median baseline used."
     elif body.model_family == "auto" and reg_file.exists() and (json.loads(reg_file.read_text(encoding="utf-8")).get("promoted") is True):
         reg_meta = json.loads(reg_file.read_text(encoding="utf-8"))
         local_model_path = _resolve_verified_personalized_artifact(reg_meta)
@@ -1210,15 +1212,17 @@ def v1_generate_forecast(
             preds_df["method"] = reg_meta["strategy"]
             model_used = f"{bld.building_id}_personalized"
             routing_reason = f"Promoted personalized strategy '{reg_meta['strategy']}' selected via untouched holdout MAE gate."
-    else:
-        preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
-            hist_df,
-            target_timestamps_utc=target_strs,
-            building_category=bld.building_category,
-            floor_area_m2=bld.floor_area_m2,
-            timezone_name=bld.timezone,
-            model_family=selected_family,
-        )
+        else:
+            preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
+                hist_df,
+                target_timestamps_utc=target_strs,
+                building_category=bld.building_category,
+                floor_area_m2=bld.floor_area_m2,
+                timezone_name=bld.timezone,
+                model_family=selected_family,
+            )
+            confidence_level = "normal" if elig.valid_history_hours >= 192 else "degraded"
+            data_regime = "normal" if elig.valid_history_hours >= 192 else "degraded"
 
     existing_ver = session.scalar(
         select(func.max(ForecastRun.version)).where(
