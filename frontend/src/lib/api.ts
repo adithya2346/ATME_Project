@@ -306,18 +306,22 @@ export const api = {
     a.click();
     URL.revokeObjectURL(url);
   },
-  realtimeStatus: (mode: "live" | "replay" = "live") => request<Record<string, unknown>>(`/status?mode=${mode}`),
-  realtimeRollingMetrics: (mode: "live" | "replay" = "replay") => request<Record<string, unknown>>(`/metrics/rolling?mode=${mode}`),
-  replayStatus: () => request<Record<string, unknown>>("/replay/status"),
-  replayControl: (action: "start" | "pause" | "resume" | "step" | "reset", apiKey: string, payload?: Record<string, unknown>) =>
-    request<Record<string, unknown>>(`/replay/${action}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(apiKey ? { "X-API-Key": apiKey } : {}),
+  realtimeStatus: (mode: "live" | "replay" = "live", token?: string, signal?: AbortSignal) =>
+    request<Record<string, unknown>>(`/status?mode=${mode}`, { signal }, token),
+  realtimeRollingMetrics: (mode: "live" | "replay" = "replay", token?: string, signal?: AbortSignal) =>
+    request<Record<string, unknown>>(`/metrics/rolling?mode=${mode}`, { signal }, token),
+  replayStatus: (token?: string, signal?: AbortSignal) =>
+    request<Record<string, unknown>>("/replay/status", { signal }, token),
+  replayControl: (action: "start" | "pause" | "resume" | "step" | "reset", payload?: Record<string, unknown>, token?: string) =>
+    request<Record<string, unknown>>(
+      `/replay/${action}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload ? JSON.stringify(payload) : undefined,
       },
-      body: payload ? JSON.stringify(payload) : undefined,
-    }),
+      token
+    ),
   promoteModel: (token: string, modelId: string) =>
     request<Record<string, unknown>>(`/api/v1/models/${encodeURIComponent(modelId)}/promote`, { method: "POST" }, token),
   getTariffs: (token: string, signal?: AbortSignal) =>

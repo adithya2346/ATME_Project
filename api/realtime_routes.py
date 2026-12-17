@@ -310,6 +310,29 @@ def get_latest_readings(
     }
 
 
+def _require_realtime_control_auth(
+    request: Request,
+    authorization: str | None,
+    x_api_key: str | None,
+    cfg: RealtimeConfig,
+    *,
+    scope: str = "ingest",
+) -> AuthContext | None:
+    """Authorize mutating realtime/replay controls via user session/JWT+role OR server X-API-Key."""
+    has_user_cred = bool(
+        (authorization and authorization.strip())
+        or (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+        or (x_api_key and not (cfg.api_key and hmac.compare_digest(x_api_key.strip(), cfg.api_key)))
+    )
+    if has_user_cred:
+        with next(get_pg_session()) as pg_sess:
+            ctx = require_auth(request=request, authorization=authorization, x_api_key=x_api_key, session=pg_sess)
+        require_scope(ctx, scope)
+        return ctx
+    verify_api_key(x_api_key, cfg)
+    return None
+
+
 @router.post("/forecast/run", tags=["Forecasting"])
 def post_forecast_run(
     request: Request,
@@ -319,13 +342,7 @@ def post_forecast_run(
 ) -> dict[str, Any]:
     """Trigger day-ahead forecast generation manually (JWT/session cookie or X-API-Key)."""
     cfg, storage, _ = get_runtime_services()
-    ctx: AuthContext | None = None
-    if authorization or (request.cookies.get(SESSION_COOKIE_NAME) or "").strip() or (x_api_key and not (cfg.api_key and hmac.compare_digest(x_api_key.strip(), cfg.api_key))):
-        with next(get_pg_session()) as pg_sess:
-            ctx = require_auth(request=request, authorization=authorization, x_api_key=x_api_key, session=pg_sess)
-        require_scope(ctx, "forecast")
-    else:
-        verify_api_key(x_api_key, cfg)
+    ctx = _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="forecast")
     enforce_endpoint_rate_limit(
         request,
         bucket="forecast",
@@ -520,11 +537,13 @@ def get_replay_status(ctx: AuthContext = Depends(_require_realtime_auth)) -> Rep
 
 @router.post("/replay/start", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_start(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(
             **replay.start(speed=body.speed, start_date=body.start_date, end_date=body.end_date)
@@ -534,19 +553,25 @@ def post_replay_start(
 
 
 @router.post("/replay/pause", response_model=ReplayStatusResponse, tags=["Replay"])
-def post_replay_pause(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> ReplayStatusResponse:
+def post_replay_pause(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     return ReplayStatusResponse(**replay.pause())
 
 
 @router.post("/replay/resume", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_resume(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(**replay.resume(speed=body.speed))
     except ReplayError as exc:
@@ -555,11 +580,13 @@ def post_replay_resume(
 
 @router.post("/replay/step", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_step(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(
             **replay.step(
@@ -575,11 +602,13 @@ def post_replay_step(
 
 @router.post("/replay/reset", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_reset(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(
             **replay.reset(start_date=body.start_date, end_date=body.end_date, speed=body.speed)

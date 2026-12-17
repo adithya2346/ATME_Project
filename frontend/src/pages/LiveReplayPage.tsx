@@ -1,38 +1,79 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, SkipForward, SquareActivity } from "lucide-react";
 import { api } from "../lib/api";
+import { isAbortError } from "../lib/apiCore";
 import { KpiCard, PageHeader } from "../components/ui/Primitives";
 
-export default function LiveReplayPage() {
+export interface LiveReplayPageProps {
+  token?: string;
+  userRole?: string;
+}
+
+export default function LiveReplayPage({ token = "", userRole = "owner" }: LiveReplayPageProps) {
   const [liveStatus, setLiveStatus] = useState<Record<string, unknown> | null>(null);
   const [replayStatus, setReplayStatus] = useState<Record<string, unknown> | null>(null);
   const [rolling, setRolling] = useState<Record<string, unknown> | null>(null);
-  const [apiKey, setApiKey] = useState("");
   const [hoursStep, setHoursStep] = useState(24);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+  const canControlReplay = userRole.toLowerCase() !== "viewer";
 
-  const refresh = async () => {
-    setErr(null);
+  const refresh = useCallback(async () => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
     try {
-      const [ls, rs, rm] = await Promise.all([
-        api.realtimeStatus("live"),
-        api.replayStatus(),
-        api.realtimeRollingMetrics("replay").catch(() => null),
+      const [lsRes, rsRes, rmRes] = await Promise.allSettled([
+        api.realtimeStatus("live", token, ac.signal),
+        api.replayStatus(token, ac.signal),
+        api.realtimeRollingMetrics("replay", token, ac.signal),
       ]);
-      setLiveStatus(ls);
-      setReplayStatus(rs);
-      setRolling(rm);
+      if (!mountedRef.current || ac.signal.aborted) return;
+
+      const errors: string[] = [];
+      if (lsRes.status === "fulfilled") setLiveStatus(lsRes.value);
+      else if (!isAbortError(lsRes.reason)) errors.push(`Live status unavailable (${(lsRes.reason as Error)?.message || "error"})`);
+
+      if (rsRes.status === "fulfilled") setReplayStatus(rsRes.value);
+      else if (!isAbortError(rsRes.reason)) errors.push(`Replay status unavailable (${(rsRes.reason as Error)?.message || "error"})`);
+
+      if (rmRes.status === "fulfilled") setRolling(rmRes.value);
+      else if (!isAbortError(rmRes.reason)) errors.push(`Rolling metrics unavailable (${(rmRes.reason as Error)?.message || "error"})`);
+
+      setErr(errors.length > 0 ? errors.join(" · ") : null);
     } catch (e) {
+      if (!mountedRef.current || isAbortError(e)) return;
       setErr((e as Error).message);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
+    mountedRef.current = true;
     void refresh();
-  }, []);
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, [refresh]);
+
+  const playbackState = String(replayStatus?.playback_state || "");
+  useEffect(() => {
+    if (playbackState !== "running") return;
+    const timer = window.setInterval(() => {
+      if (mountedRef.current) void refresh();
+    }, 1500);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [playbackState, refresh]);
 
   const triggerReplay = async (action: "start" | "pause" | "resume" | "step" | "reset") => {
+    if (!canControlReplay) {
+      setErr("Viewer role has read-only access; operator, admin, or owner role is required to control replay.");
+      return;
+    }
     setErr(null);
     setMsg(null);
     try {
@@ -40,14 +81,16 @@ export default function LiveReplayPage() {
         action === "start"
           ? { speed: 12.0 }
           : action === "step"
-          ? { hours: hoursStep }
+          ? { steps: hoursStep }
           : undefined;
-      const res = await api.replayControl(action, apiKey.trim(), payload);
+      const res = await api.replayControl(action, payload, token);
+      if (!mountedRef.current) return;
       setReplayStatus(res);
       setMsg(`Replay action '${action}' executed (${String(res.playback_state)}).`);
-      const rm = await api.realtimeRollingMetrics("replay").catch(() => null);
-      if (rm) setRolling(rm);
+      const rm = await api.realtimeRollingMetrics("replay", token).catch(() => null);
+      if (mountedRef.current && rm) setRolling(rm);
     } catch (e) {
+      if (!mountedRef.current) return;
       setErr((e as Error).message);
     }
   };
@@ -108,16 +151,12 @@ export default function LiveReplayPage() {
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2 text-xs">
-            <label className="space-y-1">
-              <span className="text-muted-foreground">Server / Replay X-API-Key (if configured)</span>
-              <input
-                type="password"
-                placeholder="ENERGIX_API_KEY"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                className="w-full rounded-xl border border-hairline bg-background px-3 py-2"
-              />
-            </label>
+            <div className="rounded-xl border border-hairline bg-background/60 px-3 py-2 flex flex-col justify-center">
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground">Session Authorization</span>
+              <span className="font-mono text-xs text-foreground">
+                Role: {userRole} ({canControlReplay ? "replay controls enabled" : "read-only viewer"})
+              </span>
+            </div>
             <label className="space-y-1">
               <span className="text-muted-foreground">Step Increment (hours)</span>
               <input
@@ -132,16 +171,36 @@ export default function LiveReplayPage() {
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            <button type="button" onClick={() => void triggerReplay("start")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-glow px-3 py-2 font-semibold text-black">
+            <button
+              type="button"
+              disabled={!canControlReplay}
+              onClick={() => void triggerReplay("start")}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-glow px-3 py-2 font-semibold text-black disabled:opacity-40"
+            >
               <Play className="size-3.5" aria-hidden="true" /> Start Replay
             </button>
-            <button type="button" onClick={() => void triggerReplay("pause")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
+            <button
+              type="button"
+              disabled={!canControlReplay}
+              onClick={() => void triggerReplay("pause")}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2 disabled:opacity-40"
+            >
               <Pause className="size-3.5" aria-hidden="true" /> Pause
             </button>
-            <button type="button" onClick={() => void triggerReplay("step")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
+            <button
+              type="button"
+              disabled={!canControlReplay}
+              onClick={() => void triggerReplay("step")}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2 disabled:opacity-40"
+            >
               <SkipForward className="size-3.5" aria-hidden="true" /> Step +{hoursStep}h
             </button>
-            <button type="button" onClick={() => void triggerReplay("reset")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
+            <button
+              type="button"
+              disabled={!canControlReplay}
+              onClick={() => void triggerReplay("reset")}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2 disabled:opacity-40"
+            >
               <RotateCcw className="size-3.5" aria-hidden="true" /> Reset Replay
             </button>
           </div>

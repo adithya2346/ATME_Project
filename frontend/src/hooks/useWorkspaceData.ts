@@ -14,6 +14,10 @@ function isUnauthorizedReason(reason: unknown): boolean {
   return reason instanceof ApiError && reason.status === 401;
 }
 
+function isExpectedEmpty404(reason: unknown): boolean {
+  return reason instanceof ApiError && reason.status === 404;
+}
+
 export function useWorkspaceData({
   token,
   selectedBid,
@@ -28,6 +32,7 @@ export function useWorkspaceData({
   const [dbStatus, setDbStatus] = useState("checking");
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [partialWarnings, setPartialWarnings] = useState<string[]>([]);
+  const [buildingWarnings, setBuildingWarnings] = useState<string[]>([]);
 
   const [buildings, setBuildings] = useState<V1Building[]>([]);
   const [meters, setMeters] = useState<Array<Record<string, unknown>>>([]);
@@ -165,6 +170,7 @@ export function useWorkspaceData({
     const reqId = ++buildingReqSeq.current;
 
     setLoadingBuilding(true);
+    setBuildingWarnings([]);
     setReadings([]);
     setForecast(null);
     setForecastMsg(null);
@@ -197,22 +203,78 @@ export function useWorkspaceData({
     }
 
     const [rRes, fcRes, pRes, iRes, aRes, recRes, nElig, nLat, nMet, appRes] = settled;
-    setReadings(rRes.status === "fulfilled" ? rRes.value.readings : []);
+    const bWarnings: string[] = [];
+
+    if (rRes.status === "fulfilled") setReadings(rRes.value.readings);
+    else {
+      setReadings([]);
+      bWarnings.push(`Readings failed to load (${(rRes.reason as Error)?.message || "error"})`);
+    }
+
     if (fcRes.status === "fulfilled") {
       setForecast(fcRes.value);
       setForecastMsg(null);
     } else {
       setForecast(null);
-      setForecastMsg((fcRes.reason as Error)?.message || "No forecast generated yet.");
+      const fcMsg = (fcRes.reason as Error)?.message || "No forecast generated yet.";
+      setForecastMsg(fcMsg);
+      if (!isExpectedEmpty404(fcRes.reason) && !/no forecast/i.test(fcMsg)) {
+        bWarnings.push(`Latest forecast failed to load (${fcMsg})`);
+      }
     }
-    setPersonalization(pRes.status === "fulfilled" ? pRes.value : null);
-    setIndustrial(iRes.status === "fulfilled" ? iRes.value : null);
-    setAnomalies(aRes.status === "fulfilled" ? aRes.value.anomalies : []);
-    setRecs(recRes.status === "fulfilled" ? recRes.value : null);
-    setNilmEligibility(nElig.status === "fulfilled" ? nElig.value : null);
-    setNilmLatest(nLat.status === "fulfilled" ? nLat.value : null);
-    setNilmMetrics(nMet.status === "fulfilled" ? nMet.value : null);
-    setAppliances(appRes.status === "fulfilled" ? appRes.value.appliances : []);
+
+    if (pRes.status === "fulfilled") setPersonalization(pRes.value);
+    else {
+      setPersonalization(null);
+      bWarnings.push(`Personalization failed to load (${(pRes.reason as Error)?.message || "error"})`);
+    }
+
+    if (iRes.status === "fulfilled") setIndustrial(iRes.value);
+    else {
+      setIndustrial(null);
+      bWarnings.push(`Industrial analytics failed to load (${(iRes.reason as Error)?.message || "error"})`);
+    }
+
+    if (aRes.status === "fulfilled") setAnomalies(aRes.value.anomalies);
+    else {
+      setAnomalies([]);
+      bWarnings.push(`Anomalies failed to load (${(aRes.reason as Error)?.message || "error"})`);
+    }
+
+    if (recRes.status === "fulfilled") setRecs(recRes.value);
+    else {
+      setRecs(null);
+      bWarnings.push(`Recommendations failed to load (${(recRes.reason as Error)?.message || "error"})`);
+    }
+
+    if (nElig.status === "fulfilled") setNilmEligibility(nElig.value);
+    else {
+      setNilmEligibility(null);
+      bWarnings.push(`NILM eligibility failed to load (${(nElig.reason as Error)?.message || "error"})`);
+    }
+
+    if (nLat.status === "fulfilled") setNilmLatest(nLat.value);
+    else {
+      setNilmLatest(null);
+      const nMsg = (nLat.reason as Error)?.message || "No NILM runs found.";
+      if (!isExpectedEmpty404(nLat.reason) && !/no nilm/i.test(nMsg)) {
+        bWarnings.push(`NILM run failed to load (${nMsg})`);
+      }
+    }
+
+    if (nMet.status === "fulfilled") setNilmMetrics(nMet.value);
+    else {
+      setNilmMetrics(null);
+      bWarnings.push(`NILM metrics failed to load (${(nMet.reason as Error)?.message || "error"})`);
+    }
+
+    if (appRes.status === "fulfilled") setAppliances(appRes.value.appliances);
+    else {
+      setAppliances([]);
+      bWarnings.push(`Appliances failed to load (${(appRes.reason as Error)?.message || "error"})`);
+    }
+
+    setBuildingWarnings(bWarnings);
     setLoadingBuilding(false);
   }, [token, selectedBid, onSessionExpired]);
 
@@ -255,6 +317,7 @@ export function useWorkspaceData({
     dbStatus,
     globalError,
     partialWarnings,
+    buildingWarnings,
     buildings,
     setBuildings,
     meters,
