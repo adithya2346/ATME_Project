@@ -1158,6 +1158,8 @@ def v1_generate_forecast(
     selected_family = "xgboost" if body.model_family == "xgboost" else "lightgbm"
     model_used = f"universal_{selected_family}_v4" if selected_family == "xgboost" else "universal_lgbm_scale_norm_v1"
     routing_reason = f"Global {selected_family.upper()} model selected ({elig.valid_history_hours}h observed)."
+    confidence_level = "normal" if elig.valid_history_hours >= 192 else "degraded"
+    data_regime = "normal" if elig.valid_history_hours >= 192 else "degraded"
     preds_df: pd.DataFrame
 
     if elig.valid_history_hours < 24:
@@ -1212,17 +1214,15 @@ def v1_generate_forecast(
             preds_df["method"] = reg_meta["strategy"]
             model_used = f"{bld.building_id}_personalized"
             routing_reason = f"Promoted personalized strategy '{reg_meta['strategy']}' selected via untouched holdout MAE gate."
-        else:
-            preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
-                hist_df,
-                target_timestamps_utc=target_strs,
-                building_category=bld.building_category,
-                floor_area_m2=bld.floor_area_m2,
-                timezone_name=bld.timezone,
-                model_family=selected_family,
-            )
-            confidence_level = "normal" if elig.valid_history_hours >= 192 else "degraded"
-            data_regime = "normal" if elig.valid_history_hours >= 192 else "degraded"
+    else:
+        preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
+            hist_df,
+            target_timestamps_utc=target_strs,
+            building_category=bld.building_category,
+            floor_area_m2=bld.floor_area_m2,
+            timezone_name=bld.timezone,
+            model_family=selected_family,
+        )
 
     existing_ver = session.scalar(
         select(func.max(ForecastRun.version)).where(
