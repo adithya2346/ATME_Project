@@ -393,35 +393,40 @@ function Workspace({
   return (
     <div className="min-h-screen bg-background text-foreground relative">
       <Backdrop />
-      <header className="sticky top-0 z-20 border-b border-hairline bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <LogoMark />
+      <header className="sticky top-0 z-30 border-b border-hairline bg-background/70 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
+          <div className="flex items-center gap-2.5">
+            <LogoMark className="shrink-0" />
             <div>
-              <span className="text-sm font-semibold tracking-tight">ENERGIX AI 4.0</span>
-              <span className="ml-2 text-xs text-muted-foreground hidden sm:inline">· {session.user.full_name} ({session.user.role})</span>
+              <span className="text-[17px] font-semibold tracking-tight">
+                ENERGIX <span className="text-glow">AI</span>
+              </span>
+              <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">· {session.user.full_name} ({session.user.role})</span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {buildings.length > 0 && (
-              <select
-                aria-label="Active facility"
-                value={selectedBid}
-                onChange={(e) => setSelectedBid(e.target.value)}
-                className="rounded-xl border border-hairline bg-card px-3 py-1.5 text-xs"
-              >
-                {buildings.map((b) => (
-                  <option key={b.building_id} value={b.building_id}>
-                    {b.display_name} ({b.building_category})
-                  </option>
-                ))}
-              </select>
+              <div className="glass-pill flex h-9 items-center gap-2 rounded-full pl-3 pr-2.5 transition-colors hover:border-glow/40">
+                <Building2 className="size-4 shrink-0 text-glow" />
+                <select
+                  aria-label="Active facility"
+                  value={selectedBid}
+                  onChange={(e) => setSelectedBid(e.target.value)}
+                  className="bg-transparent text-xs text-foreground outline-none"
+                >
+                  {buildings.map((b) => (
+                    <option key={b.building_id} value={b.building_id} className="bg-card text-foreground">
+                      {b.display_name} ({b.building_category})
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
             <button
               type="button"
               onClick={() => setShowOnboarding((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-hairline px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+              className="glass-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground transition-colors hover:border-glow/40 hover:text-foreground"
             >
               <Compass className="size-3.5" /> Guide
             </button>
@@ -430,24 +435,24 @@ function Workspace({
               type="button"
               onClick={() => void handleLogout()}
               aria-label="Sign out"
-              className="inline-flex items-center gap-1 rounded-xl border border-hairline px-2.5 py-1.5 text-xs hover:border-destructive/40"
+              className="glass-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs transition-colors hover:border-destructive/40"
             >
               <LogOut className="size-3.5" /> Sign Out
             </button>
           </div>
         </div>
 
-        <nav aria-label="Primary navigation" className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-4 pb-3">
+        <nav aria-label="Primary navigation" className="mx-auto flex max-w-[1360px] gap-1.5 overflow-x-auto px-5 pb-3 sm:px-8">
           {ALL_NAV.map((item) => (
             <button
               key={item.key}
               type="button"
               aria-current={page === item.key ? "page" : undefined}
               onClick={() => setPage(item.key)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition-colors duration-200 ${
                 page === item.key
-                  ? "bg-glow/15 text-glow border border-glow/40 font-semibold"
-                  : "border border-transparent text-muted-foreground hover:text-foreground hover:bg-card"
+                  ? "glass-pill border-glow/40 text-foreground font-medium"
+                  : "border border-transparent text-muted-foreground hover:text-foreground hover:bg-surface/40"
               }`}
             >
               {item.icon} {item.label}
@@ -456,7 +461,7 @@ function Workspace({
         </nav>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+      <main className="mx-auto max-w-[1360px] space-y-6 px-5 py-6 sm:px-8">
         {globalError && (
           <div role="alert" className="flex items-center gap-2 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-3 text-xs text-amber">
             <ShieldAlert className="size-4 shrink-0" />
@@ -484,6 +489,7 @@ function Workspace({
               loadingForecast={loadingForecast}
               onGenerateForecast={() => void runForecast({})}
               onOpenBuildings={() => setPage("buildings")}
+              onOpenOptimization={() => setPage("optimization")}
             />
           )}
           {page === "energy-intelligence" && (
