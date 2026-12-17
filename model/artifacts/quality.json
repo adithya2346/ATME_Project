@@ -1,0 +1,32 @@
+{
+  "raw_rows": 52632,
+  "clean_rows": 52632,
+  "duplicates": 0,
+  "weather_duplicates": 0,
+  "invalid_readings": 0,
+  "missing_before": 0,
+  "missing_after": 0,
+  "imputed": 0,
+  "outliers_flagged": 0,
+  "outlier_thresholds": {
+    "Hog_education_Casandra": {
+      "lower": -1031.3102500000002,
+      "upper": 3213.9185
+    },
+    "Hog_education_Donnie": {
+      "lower": -330.93775,
+      "upper": 501.10675000000003
+    },
+    "Hog_education_Jewel": {
+      "lower": -32.040249999999986,
+      "upper": 162.20274999999998
+    }
+  },
+  "threshold_fit_before": "2017-11-02 00:00:00",
+  "remaining_missing_intervals": [],
+  "weather_join_coverage": 0.9997720018239854,
+  "temperature_missing_after": 0,
+  "data_start": "2016-01-01T00:00:00",
+  "data_end": "2017-12-31T23:00:00",
+  "alignment_rows_removed": 0
+}

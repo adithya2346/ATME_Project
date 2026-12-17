@@ -1,0 +1,80 @@
+{
+  "selected_params": {
+    "objective": "regression",
+    "metric": "l1",
+    "learning_rate": 0.05,
+    "seed": 42,
+    "verbosity": -1,
+    "num_threads": 2,
+    "deterministic": true,
+    "force_col_wise": true,
+    "min_data_in_leaf": 30,
+    "num_leaves": 31
+  },
+  "selected_rounds": 256,
+  "selection_metric": "validation MAE",
+  "candidates": [
+    {
+      "params": {
+        "objective": "regression",
+        "metric": "l1",
+        "learning_rate": 0.05,
+        "seed": 42,
+        "verbosity": -1,
+        "num_threads": 2,
+        "deterministic": true,
+        "force_col_wise": true,
+        "min_data_in_leaf": 30,
+        "num_leaves": 15
+      },
+      "rounds": 247,
+      "validation_mae": 17.96995329720658
+    },
+    {
+      "params": {
+        "objective": "regression",
+        "metric": "l1",
+        "learning_rate": 0.05,
+        "seed": 42,
+        "verbosity": -1,
+        "num_threads": 2,
+        "deterministic": true,
+        "force_col_wise": true,
+        "min_data_in_leaf": 30,
+        "num_leaves": 31
+      },
+      "rounds": 256,
+      "validation_mae": 17.04157497809523
+    }
+  ],
+  "selection_train_rows": 47736,
+  "selection_validation_rows": 2160,
+  "selection_train_last": "2017-11-01T23:00:00",
+  "selection_validation_first": "2017-11-02T00:00:00",
+  "selection_validation_last": "2017-12-01T23:00:00",
+  "evaluation_train_rows": 49896,
+  "evaluation_train_last": "2017-12-01T23:00:00",
+  "warmup_hours": 192,
+  "split_boundaries": {
+    "train_start": "2016-01-01T00:00:00",
+    "validation_start": "2017-11-02T00:00:00",
+    "test_start": "2017-12-02T00:00:00",
+    "test_end": "2017-12-31T23:00:00",
+    "forecast_origin": "2017-12-31T23:00:00",
+    "future_start": "2018-01-01T00:00:00"
+  },
+  "test_used_for_selection": false,
+  "refit_policy": "Select on validation; refit train+validation before frozen test; refit all history only after evaluation.",
+  "python_version": "3.11.16",
+  "dependencies": {
+    "numpy": "2.2.6",
+    "pandas": "2.3.3",
+    "scipy": "1.15.3",
+    "lightgbm": "4.6.0",
+    "pytest": "8.4.2"
+  },
+  "deployment_train_rows": 52056,
+  "evaluation_model_sha256": "813041d9d789504537b52c1fc3c6c1b1fd33bb07d4f237609b7ced47976711c2",
+  "future_fallback_predictions": 0,
+  "total_seconds": 9.484999999999673
+}
