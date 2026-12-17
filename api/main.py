@@ -3,6 +3,7 @@
 import json
 import logging
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,9 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
+from recommend import config as recommend_config
+from recommend.engine import RecommendationDataError, generate_recommendations
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +119,15 @@ class MetricsResponse(BaseModel):
         ),
         example=15.2,
     )
+
+
+class RecommendationItem(BaseModel):
+    """Response schema for an individual energy optimization recommendation."""
+
+    title: str = Field(..., example="Reduce Night-Time Base Load")
+    reason: str = Field(..., example="Average night-time consumption exceeds baseline.")
+    saving_kwh: float = Field(..., ge=0.0, example=10.0)
+    saving_inr: float = Field(..., ge=0.0, example=80.0)
 
 
 class ErrorResponse(BaseModel):
@@ -472,3 +485,83 @@ def get_metrics(response: Response) -> MetricsResponse:
     response.headers["X-Data-Mode"] = verification["mode"]
     response.headers["X-Training-Status"] = verification["training_status"]
     return metrics
+
+
+BUILDING_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _building_exists_in_sources(
+    building_id: str,
+    clean_path: Path,
+    forecast_path: Path,
+) -> bool:
+    """Check whether building_id exists in available CSV inputs or sample buildings."""
+    if not clean_path.exists() and not forecast_path.exists():
+        return building_id in SAMPLE_BUILDINGS
+
+    for csv_path in (clean_path, forecast_path):
+        if not csv_path.exists():
+            continue
+        try:
+            df = pd.read_csv(csv_path, usecols=["building_id"])
+        except (OSError, ValueError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+            raise RecommendationDataError(
+                f"Failed to read building list from '{csv_path}': {exc}"
+            ) from exc
+        if building_id in set(df["building_id"].astype(str).str.strip()):
+            return True
+
+    return False
+
+
+@app.get(
+    "/recommendations",
+    response_model=list[RecommendationItem],
+    summary="Get energy optimization recommendations for a building",
+    tags=["Recommendations"],
+    responses={
+        400: {"model": ErrorResponse, "description": "Invalid building_id"},
+        404: {"model": ErrorResponse, "description": "Building not found"},
+        500: {"model": ErrorResponse, "description": "Malformed or unreadable input data"},
+    },
+)
+def get_recommendations(
+    building_id: str = Query(
+        ...,
+        description="Building identifier (e.g., B1).",
+        examples=["B1"],
+    ),
+) -> list[RecommendationItem]:
+    """Return explainable energy optimization recommendations for a building."""
+    normalized_id = building_id.strip()
+    if not normalized_id or not BUILDING_ID_PATTERN.fullmatch(normalized_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid 'building_id'. Use alphanumeric characters, '_' or '-'.",
+        )
+
+    clean_path = recommend_config.CLEAN_CSV_PATH
+    forecast_path = recommend_config.FORECAST_CSV_PATH
+
+    try:
+        exists = _building_exists_in_sources(normalized_id, clean_path, forecast_path)
+        if not exists:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Building '{normalized_id}' not found.",
+            )
+        raw_recs = generate_recommendations(
+            building_id=normalized_id,
+            clean_csv_path=clean_path,
+            forecast_csv_path=forecast_path,
+        )
+    except HTTPException:
+        raise
+    except RecommendationDataError as exc:
+        logger.warning("Recommendation data error for '%s': %s", normalized_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+
+    return [RecommendationItem(**rec) for rec in raw_recs]
