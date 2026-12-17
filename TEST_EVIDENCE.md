@@ -1,0 +1,18 @@
+# Test & Verification Evidence Log
+
+## Stage 0 — Baseline (Commit `785ef36`, Branch `fix/energix-v2-remediation`)
+- **Tool Versions:** Node `v26.13.1`, npm `11.4.1`, Python `3.11.16`, Chrome `159.0.8154.107`, Edge `159.0.4402.55`. Missing on host: `pip-audit`/`safety`, `playwright`, `axe-core`, Firefox, Safari, Lighthouse.
+- **Stage 0 Baselines Captured (`<artifactDir>/scratch/`):**
+  - OpenAPI paths: `74` (`stage0_openapi.json`)
+  - ML Hourly baseline (`stage0_ml_baseline.json`): `next_24h_total_kwh = 17130.339`, `next_7d_total_kwh = 126115.54`, `nilm_status = INSUFFICIENT_RESOLUTION`, `rec_saving_kwh = 60088.2`
+  - ML UCI 1-min baseline: `next_24h_total_kwh = 59.163`, `nilm_status = ELIGIBLE` (`kitchen_submeter: 3.2427`, `laundry_submeter: 4.175`, `hvac_water_heater: 12.8601`, `unallocated_residual: 38.8469`), `rec_saving_kwh = 69.6`
+  - Baseline screenshots saved: `stage0_auth.png`, `stage0_overview.png`, `stage0_energy_intelligence.png`
+- **Backend pytest (`.\model\.venv\Scripts\python.exe -m pytest -q`):** `213 passed, 1 warning in 53.47s`
+- **Stage 0 Core Journey Smoke (`.\model\.venv\Scripts\python.exe -m pytest tests/test_core_journey_e2e.py -v`):** `1 passed in 6.48s`
+- **Streamlit dashboard (`.\model\.venv\Scripts\python.exe -m pytest dashboard/tests -q`):** `36 passed in 3.53s`
+- **Frontend Isolated Baseline (`tsc --noEmit`, `eslint`, `vitest`, `vite build`, `npm audit`):**
+  - `npx tsc --noEmit`: 0 errors
+  - `npm run lint`: 0 errors
+  - `npm run test -- --run`: `8 files, 24 passed (20.19s)`
+  - `npm run build`: clean (`4.62s`, `vendor-charts` `475.18 kB`, `vendor-react` `229.45 kB`, `index` `38.82 kB`, `EnergyIntelligencePage` `32.69 kB`)
+  - `npm audit`: `found 0 vulnerabilities`
