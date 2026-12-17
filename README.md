@@ -87,7 +87,7 @@ Project 2, energy meter data from the ASHRAE Great Energy Predictor III competit
 Scientific Data 7, 368 (2020), [doi:10.1038/s41597-020-00712-x](https://doi.org/10.1038/s41597-020-00712-x).
 The repository [LICENSE](https://github.com/buds-lab/building-data-genome-project-2/blob/master/LICENSE)
 is titled “Attribution-ShareAlike 4.0 Unported”; preserve attribution and its share-alike terms
-when redistributing derived data. This describes the dataset, not a new code license.
+when redistributing derived data (see [data/ATTRIBUTION.md](data/ATTRIBUTION.md)). This describes the dataset, not a new code license.
 
 Official inputs are `data/meters/cleaned/electricity_cleaned.csv`, `data/weather/weather.csv`
 and `data/metadata/metadata.csv`. Git LFS media URLs retrieve actual files; pointer files,
