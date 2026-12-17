@@ -30,10 +30,10 @@ def test_auth_disabled_unconfigured_keeps_historical_endpoints_working(
     monkeypatch.setenv("ENERGIX_LOCAL_DEV_OVERRIDE", "false")
 
     with TestClient(app) as client:
-        # Read-only historical endpoints remain operational
+        # Read-only historical endpoints remain operational; realtime routes require auth (401)
         assert client.get("/buildings").status_code == 200
         assert client.get("/metrics").status_code == 200
-        assert client.get("/status?mode=live").status_code == 200
+        assert client.get("/status?mode=live").status_code == 401
 
         # State-changing operations fail explicitly with 503 when no API key is configured
         r = client.post("/readings", json={"readings": []})
@@ -123,30 +123,31 @@ def test_live_json_csv_ingestion_forecast_history_and_security(api_env: Path) ->
         finally:
             tu.utc_now = orig_utc_now
 
-        # Latest forecast, history, status, readings, recommendations
-        latest_fc = client.get("/forecast/latest?building_id=Hog_education_Casandra&mode=live")
+        # Latest forecast, history, status, readings, recommendations (authenticated)
+        hdr = {"X-API-Key": "test-secret-key-999"}
+        latest_fc = client.get("/forecast/latest?building_id=Hog_education_Casandra&mode=live", headers=hdr)
         assert latest_fc.status_code == 200
         body = latest_fc.json()
         assert len(body["points"]) == 24
         assert body["run"]["model_artifact"] == "model/artifacts/model.txt"
 
-        hist = client.get("/forecast/history?building_id=Hog_education_Casandra&mode=live")
+        hist = client.get("/forecast/history?building_id=Hog_education_Casandra&mode=live", headers=hdr)
         assert hist.status_code == 200
         assert len(hist.json()["runs"]) == 1
 
-        recs = client.get("/recommendations/latest?building_id=Hog_education_Casandra&mode=live")
+        recs = client.get("/recommendations/latest?building_id=Hog_education_Casandra&mode=live", headers=hdr)
         assert recs.status_code == 200
         assert recs.json()["mode"] == "live"
 
         # Invalid & unknown buildings
-        assert client.get("/readings/latest?building_id=../bad").status_code == 400
-        assert client.get("/readings/latest?building_id=NoSuchBuilding").status_code == 404
+        assert client.get("/readings/latest?building_id=../bad", headers=hdr).status_code == 400
+        assert client.get("/readings/latest?building_id=NoSuchBuilding", headers=hdr).status_code == 404
 
 
 def test_replay_endpoints_step_metrics_pause_reset(api_env: Path) -> None:
     headers = {"X-API-Key": "test-secret-key-999"}
     with TestClient(app) as client:
-        st0 = client.get("/replay/status")
+        st0 = client.get("/replay/status", headers=headers)
         assert st0.status_code == 200
         assert st0.json()["playback_state"] == "idle"
 
@@ -159,19 +160,19 @@ def test_replay_endpoints_step_metrics_pause_reset(api_env: Path) -> None:
         assert step.json()["hours_replayed"] == 48
         assert step.json()["forecast_runs_generated"] == 6
 
-        rolling = client.get("/metrics/rolling?mode=replay")
+        rolling = client.get("/metrics/rolling?mode=replay", headers=headers)
         assert rolling.status_code == 200
         m = rolling.json()
         assert m["evaluated_points"] == 72
         assert m["is_out_of_sample"] is True
         assert m["mape"] is not None
 
-        status_replay = client.get("/status?mode=replay")
+        status_replay = client.get("/status?mode=replay", headers=headers)
         assert status_replay.status_code == 200
         assert status_replay.json()["overall_health"] == "READY"
 
         # Live readings remain isolated
-        live_readings = client.get("/readings/latest?building_id=Hog_education_Casandra&mode=live")
+        live_readings = client.get("/readings/latest?building_id=Hog_education_Casandra&mode=live", headers=headers)
         assert live_readings.status_code == 200
         assert live_readings.json()["count"] == 0
 

@@ -27,6 +27,7 @@ from realtime.time_utils import (
     resolve_timezone,
     validate_origin_and_build_targets,
 )
+from universal.forecasting import UniversalForecaster
 
 ARTIFACTS_DIR = Path("model/artifacts")
 DEPLOYMENT_MODEL_PATH = ARTIFACTS_DIR / "model.txt"
@@ -103,6 +104,33 @@ class ModelRegistry:
 
 
 _MODEL_REGISTRY = ModelRegistry()
+_UNIVERSAL_FORECASTER: UniversalForecaster | None = None
+UNIVERSAL_SCOPE_LABEL = "universal model, not building-specific"
+
+
+def _get_universal_forecaster() -> UniversalForecaster:
+    global _UNIVERSAL_FORECASTER
+    if _UNIVERSAL_FORECASTER is None:
+        _UNIVERSAL_FORECASTER = UniversalForecaster()
+    return _UNIVERSAL_FORECASTER
+
+
+def _contiguous_hourly_tail(readings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the trailing contiguous 1-hour sequence from UTC-sorted readings."""
+    if not readings:
+        return []
+    parsed = [(r, parse_utc_iso(r["timestamp_utc"])) for r in readings]
+    tail = [parsed[-1][0]]
+    prev_dt = parsed[-1][1]
+    for r, dt in reversed(parsed[:-1]):
+        diff_s = (prev_dt - dt).total_seconds()
+        if abs(diff_s - 3600.0) <= 1.0:
+            tail.append(r)
+            prev_dt = dt
+        else:
+            break
+    tail.reverse()
+    return tail
 
 
 def get_model_registry() -> ModelRegistry:
@@ -160,21 +188,11 @@ def generate_forecast_for_building(
     if building is None or not building["enabled"]:
         raise InferenceError(f"Building '{building_id}' is not registered or is disabled.", status_code=404)
 
-    if not building["model_applicable"] or not building["model_building_code"]:
-        raise InferenceError(
-            f"Building '{building_id}' has no validated model mapping (model_applicable=0). "
-            "Claiming LightGBM forecasts for unmapped buildings is disabled.",
-            status_code=422,
-        )
-
     reg = registry or _MODEL_REGISTRY
     building_codes = reg.building_codes()
-    model_code = str(building["model_building_code"])
-    if model_code not in building_codes:
-        raise InferenceError(
-            f"Building '{building_id}' references unknown model_building_code '{model_code}'.",
-            status_code=422,
-        )
+    raw_model_code = building.get("model_building_code")
+    is_mapped = bool(building.get("model_applicable")) and bool(raw_model_code) and (str(raw_model_code) in building_codes)
+    model_code = str(raw_model_code) if is_mapped else str(building_id)
 
     effective_now = now_fn or time_utils.utc_now
     tz_name = str(building["timezone"])
@@ -184,6 +202,129 @@ def generate_forecast_for_building(
     resolved_origin_local_str = format_local(resolved_origin_utc, tz)
 
     target_date, target_utc_list = validate_origin_and_build_targets(resolved_origin_utc, tz_name, mode=mode)
+
+    if not is_mapped:
+        fallback_start_utc = resolved_origin_utc - timedelta(days=30)
+        readings = storage.get_readings_as_of(
+            building_id=building_id,
+            mode=mode,
+            as_of_utc=resolved_origin_str,
+            since_utc=format_utc(fallback_start_utc),
+            until_utc=resolved_origin_str,
+        )
+        contig_rows = _contiguous_hourly_tail(readings)
+        contig_hours = len(contig_rows)
+        if contig_hours < 2:
+            raise InferenceError(
+                f"Building '{building_id}' has no validated model mapping and insufficient contiguous hourly history "
+                f"({contig_hours}h < 2h required for universal fallback). Ingest >=2 hourly readings (24h for ML, 192h normal).",
+                status_code=422,
+            )
+
+        hist_end_utc = parse_utc_iso(contig_rows[-1]["timestamp_utc"])
+        uni_target_dts = [hist_end_utc + timedelta(hours=h) for h in range(1, 25)]
+        uni_target_strs = [format_utc(dt) for dt in uni_target_dts]
+        b_cat = str(building.get("building_category") or "Unknown")
+        b_area = building.get("floor_area_m2")
+        b_area_f = float(b_area) if b_area is not None else None
+        fc_u = _get_universal_forecaster()
+
+        if contig_hours < 24:
+            hist_med = float(pd.Series([float(r["kwh"]) for r in contig_rows]).median())
+            preds_df = fc_u.predict_cold_start_24h(
+                target_timestamps_utc=uni_target_strs,
+                building_category=b_cat,
+                floor_area_m2=b_area_f,
+                timezone_name=tz_name,
+                recent_median_kwh=hist_med,
+            )
+            model_artifact = "domain_median_baseline"
+            degraded = True
+            notes_str = (
+                f"{UNIVERSAL_SCOPE_LABEL}; limited history ({contig_hours}h < 24h), low-confidence domain median baseline."
+            )
+        else:
+            hist_df = pd.DataFrame(
+                [
+                    {
+                        "building_id": building_id,
+                        "timestamp_utc": r["timestamp_utc"],
+                        "timezone": tz_name,
+                        "energy_kwh": float(r["kwh"]),
+                        "temperature_c": float("nan") if r["temp_c"] is None else float(r["temp_c"]),
+                    }
+                    for r in contig_rows
+                ]
+            )
+            preds_df = fc_u.predict_next_24h(
+                hist_df,
+                target_timestamps_utc=uni_target_strs,
+                building_category=b_cat,
+                floor_area_m2=b_area_f,
+                timezone_name=tz_name,
+                model_family="lightgbm",
+            )
+            model_artifact = "universal/artifacts/universal_lgbm_scale_norm.txt"
+            degraded = contig_hours < 192
+            if degraded:
+                notes_str = f"{UNIVERSAL_SCOPE_LABEL}; degraded history ({contig_hours}h < 192h)."
+            else:
+                notes_str = f"{UNIVERSAL_SCOPE_LABEL} ({contig_hours}h contiguous history)."
+
+        fingerprint = _compute_input_fingerprint(
+            building_id=building_id,
+            model_building_code=model_code,
+            mode=mode,
+            origin_utc=resolved_origin_str,
+            model_artifact=model_artifact,
+            readings=contig_rows,
+        )
+        if not force_new_version:
+            existing_run = storage.get_run_by_origin(
+                building_id=building_id,
+                mode=mode,
+                forecast_origin_utc=resolved_origin_str,
+            )
+            if existing_run is not None and existing_run["input_fingerprint"] == fingerprint:
+                latest = storage.get_latest_forecast(building_id=building_id, mode=mode)
+                if latest is not None and latest[0]["run_id"] == existing_run["run_id"]:
+                    return {"run": latest[0], "points": latest[1], "cached": True}
+
+        run_id = uuid.uuid4().hex
+        run_record = {
+            "run_id": run_id,
+            "building_id": building_id,
+            "mode": mode,
+            "version": 1,
+            "forecast_origin_utc": resolved_origin_str,
+            "forecast_origin_local": resolved_origin_local_str,
+            "target_date_local": target_date.isoformat(),
+            "generated_at_utc": format_utc(effective_now()),
+            "data_as_of_utc": max(r["available_at_utc"] for r in contig_rows),
+            "model_artifact": model_artifact,
+            "model_training_cutoff": "chronological_universal_v3",
+            "input_fingerprint": fingerprint,
+            "history_hours": contig_hours,
+            "degraded": degraded,
+            "status": "degraded" if degraded else "completed",
+            "trigger": trigger,
+            "notes": notes_str,
+        }
+        points_records = [
+            {
+                "target_timestamp_utc": format_utc(t_utc),
+                "target_timestamp_local": format_local(t_utc, tz),
+                "predicted_kwh": float(row.predicted_kwh),
+                "method": str(row.method),
+                "clipped": False,
+                "baseline_kwh": None if pd.isna(row.baseline_week_kwh) else float(row.baseline_week_kwh),
+            }
+            for t_utc, row in zip(target_utc_list, preds_df.itertuples(index=False))
+        ]
+        storage.save_forecast_run(run_record, points_records, auto_version=True)
+        saved = storage.get_forecast_by_run_id(run_id)
+        assert saved is not None
+        return {"run": saved[0], "points": saved[1], "cached": False}
 
     model_kind = select_model_kind(mode, resolved_origin_utc)
     booster, model_artifact, training_cutoff = reg.get_model(model_kind)

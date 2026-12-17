@@ -59,4 +59,4 @@
     - `backend`: `.\model\.venv\Scripts\python.exe -m pytest -q` (`216 passed, 1 warning in 64.25s`), `.\model\.venv\Scripts\python.exe -m pytest dashboard\tests -q` (`36 passed`).
     - OpenAPI paths: `74 -> 74` (`added: [], removed: []`). ML modules (`model/`, `nilm/`, `recommend/`, `universal/`, `data/`): `0` lines changed vs `main`.
   - **Unavailable / NOT CHECKED:** `Firefox`, `Safari` / `WebKit`, screen readers (`NVDA`/`JAWS`/`VoiceOver`), `axe-core` CLI, `Lighthouse`, `pip-audit`/`safety`, `INP` field metrics, staging Docker rebuild (`8443` still holds pre-Stage-1 container images until rebuilt).
-  - **Honest Stage 7 Re-Score:** **`9.4 / 10` (provisional)** — Functionality `9.6`, Error/Data Integrity `9.6`, Accessibility `8.8`, Responsive/Visual `9.3`, Maintainability/Security/Testing `9.3` (up from `6.9 / 10`).
+  - **Note (Archived Stage 7 log):** Historical Stage 7 snapshot archived in Task 22; self-assigned numerical score removed in favor of raw measured test/audit evidence above.

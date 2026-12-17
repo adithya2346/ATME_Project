@@ -12,8 +12,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from db.models import Base, BuildingCategoryRef, Organization
 
-DEFAULT_DATABASE_URL = "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix"
-
 CATEGORIES_SEED: tuple[tuple[str, str], ...] = (
     ("Residential", "Single-family households, apartments, lodging & dormitories"),
     ("Commercial", "Offices, retail, public assembly & municipal buildings"),
@@ -25,10 +23,13 @@ CATEGORIES_SEED: tuple[tuple[str, str], ...] = (
 
 
 def get_database_url() -> str:
-    """Resolve explicit ENERGIX_DATABASE_URL without silently substituting SQLite."""
+    """Resolve explicit ENERGIX_DATABASE_URL without embedded credentials or silent SQLite fallback."""
     url = (os.getenv("ENERGIX_DATABASE_URL") or "").strip()
     if not url:
-        return DEFAULT_DATABASE_URL
+        raise RuntimeError("ENERGIX_DATABASE_URL must be configured explicitly (e.g. postgresql+psycopg://...).")
+    env = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
+    if env in ("production", "prod", "staging", "stage") and url.lower().startswith("sqlite"):
+        raise RuntimeError("SQLite is not permitted in staging or production; configure PostgreSQL.")
     return url
 
 

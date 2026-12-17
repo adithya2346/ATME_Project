@@ -10,6 +10,7 @@ import pandas as pd
 
 from nilm.datasets import UCI_SUBMETERS
 from nilm.models import (
+    EVAL_REPORT_PATH,
     WINDOW_SIZE,
     load_deployed_cnn,
     predict_frame_with_cnn,
@@ -24,6 +25,25 @@ from nilm.preprocessing import (
 
 class DomainApplicabilityError(ValueError):
     """Raised when a NILM model trained on one domain is requested for an incompatible domain."""
+
+
+def _laundry_limitation_text() -> str:
+    try:
+        import json
+
+        if EVAL_REPORT_PATH.exists():
+            rep = json.loads(EVAL_REPORT_PATH.read_text(encoding="utf-8"))
+            laundry = rep.get("test_metrics", {}).get("seq2point_cnn", {}).get("per_circuit", {}).get("laundry_submeter", {})
+            rec = laundry.get("recall")
+            f1 = laundry.get("f1")
+            if rec is not None and f1 is not None:
+                return (
+                    f"Laundry circuit recall is low (test recall={float(rec):.4f}, F1={float(f1):.4f}); "
+                    "treat as coarse circuit estimate."
+                )
+    except Exception:
+        pass
+    return "Laundry circuit recall is low on residential evaluation; treat as coarse circuit estimate."
 
 
 def check_nilm_eligibility(
@@ -60,7 +80,7 @@ def check_nilm_eligibility(
         "reasons": reasons,
         "applicability_limitations": [
             "Trained on 1 household's 3 grouped circuit submeters (UCI ID 235), NOT individual plug sensors.",
-            "Laundry circuit recall is weak (test F1=0.1807); treat as coarse circuit estimate.",
+            _laundry_limitation_text(),
             "Cross-house UK-DALE, REDD, and REFIT generalization is NOT verified.",
         ],
         "provenance_disclosure": (
@@ -102,6 +122,7 @@ def run_nilm_disaggregation(
         raise ValueError("All supplied NILM readings are missing or non-finite.")
 
     model, checkpoint = load_deployed_cnn()
+    model_name = str(checkpoint.get("model_name") or "nilm_cnn_lstm_multitask_v2")
     pred_w, pred_idx = predict_frame_with_cnn(
         model,
         valid_norm,
@@ -153,7 +174,7 @@ def run_nilm_disaggregation(
                     "aggregate_power_w": round(total_w_i, 3),
                     "unallocated_residual_w": round(residual_w, 3),
                     "is_measured": False,
-                    "estimation_method": "nilm_seq2point_cnn_v1",
+                    "estimation_method": model_name,
                 }
             )
 
@@ -191,8 +212,8 @@ def run_nilm_disaggregation(
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "capability_label": "Residential Circuit-Level Estimation (UCI ID 235)",
         "is_individual_appliance_model": False,
-        "model_name": "nilm_seq2point_cnn_v1",
-        "model_version": str(checkpoint.get("version", "1.0.0")),
+        "model_name": model_name,
+        "model_version": str(checkpoint.get("version", "2.0.0")),
         "sampling_interval_seconds": int(sampling_interval_seconds),
         "points_analyzed": int(len(eval_slice)),
         "data_quality_status": "insufficient_warmup" if len(valid_norm) < WINDOW_SIZE else "ok",

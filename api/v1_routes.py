@@ -24,7 +24,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query, Request, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -60,6 +60,7 @@ from db.repository import (
 )
 from db.session import build_engine, check_postgres_ready, get_database_url, init_schema_direct
 from realtime.config import load_config
+from realtime.runtime_health import get_runtime_health
 from realtime.security import sanitize_identifier
 from realtime.time_utils import TimestampValidationError, format_local, format_utc, parse_live_timestamp, resolve_timezone, validate_origin_and_build_targets
 from universal.anomaly import detect_anomalies
@@ -82,28 +83,61 @@ _PG_ENGINES: dict[str, Any] = {}
 _PG_FACTORIES: dict[str, sessionmaker[Session]] = {}
 _PG_BOOTSTRAPPED: set[str] = set()
 _UNIVERSAL_FORECASTER = UniversalForecaster()
+# Process-local in-memory rate-limit buckets.
+# Single-worker deployment constraint (--workers 1) is required so per-IP windows stay coherent
+# until replaced by a shared external store (e.g., Redis) for multi-worker horizontal scaling.
 _AUTH_RATE_LOCK = threading.Lock()
 _AUTH_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
+VALID_API_KEY_SCOPES: frozenset[str] = frozenset(
+    {"read", "ingest", "forecast", "train", "probe", "analyze", "admin"}
+)
+ROLE_SCOPES: dict[str, frozenset[str]] = {
+    "owner": VALID_API_KEY_SCOPES,
+    "admin": VALID_API_KEY_SCOPES,
+    "operator": frozenset({"read", "ingest", "forecast", "train", "probe", "analyze"}),
+    "member": frozenset({"read", "ingest", "forecast", "train", "probe", "analyze"}),
+    "viewer": frozenset({"read"}),
+}
 
-def _enforce_auth_rate_limit(request: Request) -> None:
-    limit = max(5, int(os.getenv("ENERGIX_AUTH_RATE_LIMIT_PER_MIN", "120")))
+
+def enforce_endpoint_rate_limit(
+    request: Request,
+    *,
+    bucket: str,
+    env_var: str,
+    default_limit: int,
+    label: str = "requests",
+) -> None:
+    """Enforce sliding 60s per-IP limits using process-local _AUTH_BUCKETS (single-worker deployment limit)."""
+    limit = max(1, int(os.getenv(env_var, str(default_limit))))
     client_ip = request.client.host if request.client else "unknown"
+    key = f"{bucket}:{client_ip}"
     now = time.monotonic()
     with _AUTH_RATE_LOCK:
-        dq = _AUTH_BUCKETS[client_ip]
+        dq = _AUTH_BUCKETS[key]
         while dq and now - dq[0] > 60.0:
             dq.popleft()
         if len(dq) >= limit:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Rate limit exceeded ({limit} auth requests/minute). Please retry shortly.",
+                detail=f"Rate limit exceeded ({limit} {label}/minute). Please retry shortly.",
             )
         dq.append(now)
 
 
-def get_pg_session() -> Iterator[Session]:
-    """Dependency providing a PostgreSQL session or explicit 503 if PostgreSQL is unreachable."""
+def _enforce_auth_rate_limit(request: Request) -> None:
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="auth",
+        env_var="ENERGIX_AUTH_RATE_LIMIT_PER_MIN",
+        default_limit=120,
+        label="auth requests",
+    )
+
+
+def get_pg_session_factory() -> sessionmaker[Session]:
+    """Return a cached SQLAlchemy sessionmaker and ensure PostgreSQL readiness & schema bootstrap."""
     url = get_database_url()
     with _PG_LOCK:
         eng = _PG_ENGINES.get(url)
@@ -132,6 +166,12 @@ def get_pg_session() -> Iterator[Session]:
                     s_boot.close()
                 _PG_BOOTSTRAPPED.add(url)
 
+    return factory
+
+
+def get_pg_session() -> Iterator[Session]:
+    """Dependency providing a PostgreSQL session or explicit 503 if PostgreSQL is unreachable."""
+    factory = get_pg_session_factory()
     session = factory()
     try:
         yield session
@@ -206,8 +246,23 @@ class AuthContext(BaseModel):
     org_id: str
     role: str
     credential_type: str  # jwt | cookie_jwt | org_api_key | server_api_key
+    scopes: list[str] | None = None
     email: str | None = None
     full_name: str | None = None
+
+
+def require_scope(ctx: AuthContext, scope: str) -> None:
+    """Enforce centralized role and API-key scope matrix (fail closed)."""
+    if ctx.credential_type == "org_api_key":
+        allowed = set(ctx.scopes or [])
+    else:
+        role_allowed = ROLE_SCOPES.get(ctx.role.lower(), ROLE_SCOPES["viewer"])
+        allowed = role_allowed & set(ctx.scopes) if ctx.scopes is not None else role_allowed
+    if scope not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Forbidden: '{scope}' permission required (role={ctx.role}).",
+        )
 
 
 def _decode_and_check_jwt(token: str, session: Session) -> dict[str, Any]:
@@ -238,11 +293,13 @@ def require_auth(
     if authorization and authorization.strip().lower().startswith("bearer "):
         token = authorization.strip()[7:].strip()
         claims = _decode_and_check_jwt(token, session)
+        role = str(claims.get("role", "viewer")).lower()
         return AuthContext(
             actor_id=str(claims["sub"]),
             org_id=str(claims["org_id"]),
-            role=str(claims.get("role", "member")),
+            role=role,
             credential_type="jwt",
+            scopes=sorted(ROLE_SCOPES.get(role, ROLE_SCOPES["viewer"])),
             email=str(claims["email"]) if claims.get("email") else None,
         )
 
@@ -253,19 +310,26 @@ def require_auth(
             select(ApiKeyRecord).where(ApiKeyRecord.key_hash == k_hash, ApiKeyRecord.is_active.is_(True))
         )
         if key_rec is not None:
+            parsed_scopes = sorted(
+                s.strip().lower()
+                for s in (key_rec.scopes or "").split(",")
+                if s.strip().lower() in VALID_API_KEY_SCOPES
+            )
             return AuthContext(
                 actor_id=key_rec.id,
                 org_id=key_rec.organization_id,
                 role="operator",
                 credential_type="org_api_key",
+                scopes=parsed_scopes,
             )
         rt_cfg = load_config()
-        if rt_cfg.api_key and raw_k == rt_cfg.api_key:
+        if rt_cfg.api_key and hmac.compare_digest(raw_k, rt_cfg.api_key):
             return AuthContext(
                 actor_id="server_admin_key",
                 org_id="org_default",
                 role="admin",
                 credential_type="server_api_key",
+                scopes=sorted(VALID_API_KEY_SCOPES),
             )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid X-API-Key.")
 
@@ -280,11 +344,13 @@ def require_auth(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="CSRF verification failed: missing or invalid X-CSRF-Token.",
                 )
+        role = str(claims.get("role", "viewer")).lower()
         return AuthContext(
             actor_id=str(claims["sub"]),
             org_id=str(claims["org_id"]),
-            role=str(claims.get("role", "member")),
+            role=role,
             credential_type="cookie_jwt",
+            scopes=sorted(ROLE_SCOPES.get(role, ROLE_SCOPES["viewer"])),
             email=str(claims["email"]) if claims.get("email") else None,
         )
 
@@ -388,10 +454,49 @@ class TariffUpdateRequest(BaseModel):
 # Auth & Organizations
 # ------------------------------------------------------------------
 @v1_router.get("/health/db")
-def v1_health_db(session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
-    count_b = session.scalar(select(func.count()).select_from(Building)) or 0
-    count_r = session.scalar(select(func.count()).select_from(EnergyReading)) or 0
-    return {"database": "postgresql", "status": "ok", "buildings": int(count_b), "readings": int(count_r)}
+def v1_health_db(request: Request) -> Any:
+    rt = get_runtime_health()
+    env_mode = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
+    strict_env = env_mode in {"production", "prod", "staging", "stage"}
+    session: Session | None = None
+    dep_gen = None
+    try:
+        override = request.app.dependency_overrides.get(get_pg_session)
+        if override is not None:
+            res = override()
+            session = next(res) if hasattr(res, "__next__") else res
+        else:
+            dep_gen = get_pg_session()
+            session = next(dep_gen)
+        count_b = session.scalar(select(func.count()).select_from(Building)) or 0
+        count_r = session.scalar(select(func.count()).select_from(EnergyReading)) or 0
+        db_degraded = bool(rt.get("degraded", False))
+        return {
+            "database": "postgresql",
+            "status": "degraded" if db_degraded else "ok",
+            "scheduler_running": bool(rt.get("scheduler_running", False)),
+            "degraded": db_degraded,
+            "detail": rt.get("detail"),
+            "buildings": int(count_b),
+            "readings": int(count_r),
+        }
+    except Exception as exc:
+        payload = {
+            "database": "unavailable",
+            "status": "degraded",
+            "scheduler_running": False,
+            "degraded": True,
+            "detail": rt.get("detail") or (str(exc.detail) if isinstance(exc, HTTPException) else "PostgreSQL database unavailable; scheduler stopped."),
+            "buildings": 0,
+            "readings": 0,
+        }
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=payload)
+    finally:
+        if dep_gen is not None:
+            try:
+                dep_gen.close()
+            except Exception:
+                pass
 
 
 @v1_router.post("/auth/register")
@@ -432,7 +537,13 @@ def v1_register(
             assumption_source="Default illustrative organization tariff (configurable)",
         )
     )
-    token = create_access_token(user_id=user_id, email=email_norm, org_id=org_id, role="owner")
+    try:
+        token = create_access_token(user_id=user_id, email=email_norm, org_id=org_id, role="owner")
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service misconfigured: set ENERGIX_JWT_SECRET (or ENERGIX_ALLOW_EPHEMERAL_JWT=true in local dev).",
+        ) from exc
     csrf_token = _set_auth_cookies(response, request, token)
     user_payload = {
         "id": user_id,
@@ -467,7 +578,13 @@ def v1_login(
     mem = session.scalar(select(OrganizationMember).where(OrganizationMember.user_id == user.id))
     if mem is None:
         raise HTTPException(status_code=403, detail="User is not assigned to an organization.")
-    token = create_access_token(user_id=user.id, email=user.email, org_id=mem.organization_id, role=mem.role)
+    try:
+        token = create_access_token(user_id=user.id, email=user.email, org_id=mem.organization_id, role=mem.role)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service misconfigured: set ENERGIX_JWT_SECRET (or ENERGIX_ALLOW_EPHEMERAL_JWT=true in local dev).",
+        ) from exc
     csrf_token = _set_auth_cookies(response, request, token)
     user_payload = {
         "id": user.id,
@@ -545,12 +662,17 @@ def v1_logout(
 
 @v1_router.post("/auth/api-keys")
 def v1_create_api_key(
-    name: str = Body(..., embed=True),
+    name: str = Body(...),
+    scopes: list[str] | str = Body(default=["read", "ingest", "forecast"]),
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
-    if ctx.role not in {"owner", "admin"}:
-        raise HTTPException(status_code=403, detail="Only organization owners/admins can create API keys.")
+    require_scope(ctx, "admin")
+    raw_list = scopes.split(",") if isinstance(scopes, str) else list(scopes)
+    cleaned_scopes = sorted({s.strip().lower() for s in raw_list if s.strip()})
+    invalid = [s for s in cleaned_scopes if s not in VALID_API_KEY_SCOPES]
+    if invalid or not cleaned_scopes:
+        raise HTTPException(status_code=400, detail=f"Invalid API key scopes: {invalid or 'empty'}.")
     raw_secret = f"exai_{secrets.token_urlsafe(24)}"
     rec = ApiKeyRecord(
         id=f"key_{uuid.uuid4().hex[:12]}",
@@ -558,12 +680,14 @@ def v1_create_api_key(
         name=name.strip()[:64],
         key_prefix=raw_secret[:10],
         key_hash=hash_api_key(raw_secret),
+        scopes=",".join(cleaned_scopes),
     )
     session.add(rec)
     return {
         "id": rec.id,
         "name": rec.name,
         "key_prefix": rec.key_prefix,
+        "scopes": cleaned_scopes,
         "api_key": raw_secret,
         "warning": "Store this key securely now; it cannot be displayed again.",
     }
@@ -613,6 +737,7 @@ def v1_register_building(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     try:
         bid = sanitize_identifier(body.building_id, "building_id")
     except ValueError as exc:
@@ -685,6 +810,7 @@ def v1_classify_building(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "forecast")
     bld = _get_org_building(session, building_id, ctx)
     if not CLASSIFIER_PATH.exists():
         raise HTTPException(status_code=503, detail="Building classifier artifact missing.")
@@ -710,6 +836,7 @@ def v1_register_meter(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, body.building_id, ctx)
     mid = sanitize_identifier(body.meter_id, "meter_id")
     if session.get(Meter, mid) is not None:
@@ -735,9 +862,18 @@ class GatewayProbeRequest(BaseModel):
 
 @v1_router.post("/meters/gateway-probe")
 def v1_probe_meter_gateway(
+    request: Request,
     body: GatewayProbeRequest,
     ctx: AuthContext = Depends(require_auth),
 ) -> dict[str, Any]:
+    require_scope(ctx, "probe")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="probe",
+        env_var="ENERGIX_PROBE_RATE_LIMIT_PER_MIN",
+        default_limit=30,
+        label="probe requests",
+    )
     try:
         res = probe_gateway(protocol=body.protocol, endpoint=body.endpoint, timeout_s=body.timeout_s)
         return res.to_dict()
@@ -780,6 +916,7 @@ def v1_ingest_readings(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, body.building_id, ctx)
     norm_rows: list[dict[str, Any]] = []
     for idx, item in enumerate(body.readings):
@@ -840,6 +977,7 @@ async def v1_ingest_csv(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, building_id, ctx)
     raw_bytes = await request.body()
     if len(raw_bytes) > 5_242_880:
@@ -978,12 +1116,57 @@ def v1_consumption_csv(building_id: str, start: datetime | None = None, end: dat
                     headers={"Content-Disposition": 'attachment; filename="energy-consumption.csv"'})
 
 
+def _resolve_verified_personalized_artifact(
+    reg_meta: dict[str, Any],
+    *,
+    personalized_dir: Path = PERSONALIZED_DIR,
+) -> Path:
+    """Restrict personalized model paths to PERSONALIZED_DIR and verify stored SHA-256 before loading."""
+    raw_path = str(reg_meta.get("active_model_path") or "").strip()
+    expected_sha = str(reg_meta.get("artifact_sha256") or "").strip().lower()
+    if not raw_path:
+        raise HTTPException(status_code=400, detail="Personalized model artifact path is missing.")
+    if not expected_sha or len(expected_sha) != 64:
+        raise HTTPException(status_code=400, detail="Personalized model artifact checksum is missing or invalid.")
+
+    allowed_root = personalized_dir.resolve()
+    raw_candidate = Path(raw_path)
+    if not raw_candidate.is_absolute():
+        # Resolve relative to repo root (personalized_dir's repo parent) or CWD
+        repo_candidate = (allowed_root.parents[2] / raw_candidate) if len(allowed_root.parents) >= 3 else raw_candidate
+        raw_candidate = repo_candidate if repo_candidate.exists() else (Path.cwd() / raw_candidate)
+    candidate = raw_candidate.resolve()
+
+    if not candidate.is_relative_to(allowed_root) or not candidate.is_file():
+        raise HTTPException(
+            status_code=400,
+            detail="Personalized model artifact path is invalid or outside the allowed artifacts directory.",
+        )
+
+    actual_sha = hashlib.sha256(candidate.read_bytes()).hexdigest().lower()
+    if not hmac.compare_digest(actual_sha, expected_sha):
+        raise HTTPException(
+            status_code=500,
+            detail="Personalized model artifact checksum verification failed.",
+        )
+    return candidate
+
+
 @v1_router.post("/forecast/generate")
 def v1_generate_forecast(
     body: V1ForecastRequest,
+    request: Request,
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "forecast")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="forecast",
+        env_var="ENERGIX_FORECAST_RATE_LIMIT_PER_MIN",
+        default_limit=60,
+        label="forecast requests",
+    )
     bld = _get_org_building(session, body.building_id, ctx)
     origin_dt = None
     if body.origin_utc:
@@ -994,15 +1177,30 @@ def v1_generate_forecast(
             origin_dt = origin_dt.astimezone(timezone.utc)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Forecast origin must be an ISO timestamp with timezone.") from exc
-    history_query = select(EnergyReading).where(
+    now_dt = datetime.now(timezone.utc)
+    avail_cutoff = origin_dt if origin_dt is not None else now_dt
+    sub_stmt = select(
+        EnergyReading.timestamp_utc.label("ts"),
+        func.max(EnergyReading.revision).label("max_rev"),
+    ).where(
         EnergyReading.building_id == bld.building_id,
-        EnergyReading.is_latest.is_(True),
         EnergyReading.mode == body.mode,
+        EnergyReading.available_at_utc <= avail_cutoff,
     )
     if origin_dt is not None:
-        history_query = history_query.where(EnergyReading.timestamp_utc <= origin_dt)
+        sub_stmt = sub_stmt.where(EnergyReading.timestamp_utc <= origin_dt)
+    sub = sub_stmt.group_by(EnergyReading.timestamp_utc).subquery()
+
     rows = session.scalars(
-        history_query.order_by(EnergyReading.timestamp_utc.asc())
+        select(EnergyReading)
+        .join(
+            sub,
+            (EnergyReading.building_id == bld.building_id)
+            & (EnergyReading.mode == body.mode)
+            & (EnergyReading.timestamp_utc == sub.c.ts)
+            & (EnergyReading.revision == sub.c.max_rev),
+        )
+        .order_by(EnergyReading.timestamp_utc.asc())
     ).all()
     if not rows:
         raise HTTPException(status_code=409, detail="AWAITING DATA: No historical readings ingested for this building.")
@@ -1027,7 +1225,7 @@ def v1_generate_forecast(
     last_obs_utc = rows[-1].timestamp_utc.astimezone(timezone.utc)
     if origin_dt is None:
         origin_dt = last_obs_utc
-    target_dts = [origin_dt + timedelta(hours=h) for h in range(1, 25)]
+    target_dts = [last_obs_utc + timedelta(hours=h) for h in range(1, 25)]
     target_strs = [format_utc(dt) for dt in target_dts]
     tz = resolve_timezone(bld.timezone, mode="live")
 
@@ -1037,23 +1235,27 @@ def v1_generate_forecast(
     selected_family = "xgboost" if body.model_family == "xgboost" else "lightgbm"
     model_used = f"universal_{selected_family}_v4" if selected_family == "xgboost" else "universal_lgbm_scale_norm_v1"
     routing_reason = f"Global {selected_family.upper()} model selected ({elig.valid_history_hours}h observed)."
+    confidence_level = "normal" if elig.valid_history_hours >= 192 else "degraded"
+    data_regime = "normal" if elig.valid_history_hours >= 192 else "degraded"
     preds_df: pd.DataFrame
 
-    if not elig.eligible_for_global:
+    if elig.valid_history_hours < 24:
         med = float(hist_df["energy_kwh"].median())
         preds_df = pd.DataFrame(
             {
                 "timestamp_utc": target_strs,
                 "predicted_kwh": [max(0.0, med)] * 24,
-                "method": ["cold_start_median_limited_history"] * 24,
+                "method": ["domain_median_baseline"] * 24,
                 "baseline_week_kwh": [None] * 24,
             }
         )
-        model_used = "cold_start_limited_history"
-        routing_reason = f"Limited history ({elig.valid_history_hours}h < 192h warmup required for universal lags); median fallback used."
+        model_used = "domain_median_baseline"
+        confidence_level = "low"
+        data_regime = "limited_history"
+        routing_reason = f"Limited history ({elig.valid_history_hours}h < 24h); low-confidence domain median baseline used."
     elif body.model_family == "auto" and reg_file.exists() and (json.loads(reg_file.read_text(encoding="utf-8")).get("promoted") is True):
         reg_meta = json.loads(reg_file.read_text(encoding="utf-8"))
-        local_model_path = Path(reg_meta["active_model_path"])
+        local_model_path = _resolve_verified_personalized_artifact(reg_meta)
         preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
             hist_df,
             target_timestamps_utc=target_strs,
@@ -1109,6 +1311,27 @@ def v1_generate_forecast(
     next_ver = int(existing_ver or 0) + 1
     run_id = uuid.uuid4().hex
     degraded = not elig.eligible_for_global
+    fp_payload = {
+        "building_id": bld.building_id,
+        "mode": body.mode,
+        "origin_utc": format_utc(origin_dt),
+        "model_artifact": model_used,
+        "building_category": bld.building_category,
+        "floor_area_m2": bld.floor_area_m2,
+        "readings": [
+            (
+                format_utc(r.timestamp_utc),
+                round(float(r.energy_kwh), 6),
+                None if r.temperature_c is None else round(float(r.temperature_c), 4),
+                int(r.revision),
+            )
+            for r in rows
+        ],
+    }
+    input_fingerprint = hashlib.sha256(
+        json.dumps(fp_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
     run = ForecastRun(
         run_id=run_id,
         building_id=bld.building_id,
@@ -1118,10 +1341,10 @@ def v1_generate_forecast(
         forecast_origin_local=format_local(origin_dt, tz),
         target_date_local=target_dts[0].astimezone(tz).date().isoformat(),
         generated_at_utc=datetime.now(timezone.utc),
-        data_as_of_utc=rows[-1].available_at_utc,
+        data_as_of_utc=max(r.available_at_utc for r in rows),
         model_artifact=model_used,
         model_training_cutoff="chronological_universal_v3",
-        input_fingerprint=f"pg_{len(hist_df)}_{format_utc(origin_dt)}",
+        input_fingerprint=input_fingerprint,
         history_hours=len(hist_df),
         degraded=degraded,
         status="degraded" if degraded else "completed",
@@ -1153,11 +1376,19 @@ def v1_generate_forecast(
             }
         )
 
+    is_unmapped = not bld.model_applicable or model_used.startswith("universal_") or model_used == "domain_median_baseline"
+    scope_label = "universal model, not building-specific" if is_unmapped else None
+    if scope_label and scope_label not in routing_reason.lower():
+        routing_reason = f"{scope_label}; {routing_reason}"
+
     return {
         "run_id": run_id,
         "building_id": bld.building_id,
         "model_id": model_used,
         "routing_reason": routing_reason,
+        "model_scope_label": scope_label,
+        "confidence_level": confidence_level,
+        "data_regime": data_regime,
         "version": next_ver,
         "eligibility": elig.__dict__,
         "forecast_origin_utc": format_utc(origin_dt),
@@ -1183,10 +1414,18 @@ def v1_latest_forecast(
     pts = session.scalars(
         select(ForecastPoint).where(ForecastPoint.run_id == run.run_id).order_by(ForecastPoint.target_timestamp_utc.asc())
     ).all()
+    is_unmapped = (
+        not bld.model_applicable
+        or run.model_artifact.startswith("universal_")
+        or run.model_artifact == "domain_median_baseline"
+        or "universal/" in run.model_artifact
+    )
     return {
         "building_id": bld.building_id,
         "run_id": run.run_id,
         "model_id": run.model_artifact,
+        "model_scope_label": "universal model, not building-specific" if is_unmapped else None,
+        "notes": run.notes,
         "version": run.version,
         "forecast_origin_utc": format_utc(run.forecast_origin_utc),
         "degraded": run.degraded,
@@ -1263,10 +1502,19 @@ def _run_personalization_job(job_id: str, building_id: str, category: str, floor
 @v1_router.post("/personalization/{building_id}/train")
 def v1_train_personalized(
     building_id: str,
+    request: Request,
     background_tasks: BackgroundTasks,
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "train")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="train",
+        env_var="ENERGIX_TRAIN_RATE_LIMIT_PER_MIN",
+        default_limit=15,
+        label="training requests",
+    )
     bld = _get_org_building(session, building_id, ctx)
     rows = session.scalars(
         select(EnergyReading)
@@ -1287,6 +1535,7 @@ def v1_train_personalized(
     session.add(
         BackgroundJob(
             job_id=job_id,
+            organization_id=ctx.org_id,
             job_type="personalized_training",
             target_id=bld.building_id,
             status="queued",
@@ -1313,6 +1562,7 @@ def v1_rollback_personalized(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "train")
     bld = _get_org_building(session, building_id, ctx)
     res = rollback_personalized_model(bld.building_id)
     if res.get("rolled_back") and res.get("strategy") == "universal_global_model":
@@ -1425,6 +1675,7 @@ def v1_update_anomaly_status(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, building_id, ctx)
     ev = session.get(AnomalyEvent, anomaly_id)
     if ev is None or ev.building_id != bld.building_id:
@@ -1521,6 +1772,7 @@ def v1_update_recommendation_status(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, building_id, ctx)
     rk = sanitize_identifier(body.rule_key, "rule_key")[:64]
     existing = session.scalar(
@@ -1635,6 +1887,7 @@ def v1_upsert_tariff(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     if body.building_id:
         _get_org_building(session, body.building_id, ctx)
         tid = f"tariff_{body.building_id}"
@@ -1713,6 +1966,7 @@ def v1_historical_import(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     for bound in (body.start_utc, body.end_utc):
         if bound is not None and bound.tzinfo is None:
             raise HTTPException(status_code=400, detail="Date bounds require a timezone offset.")
@@ -1770,10 +2024,11 @@ def v1_models_comparison(ctx: AuthContext = Depends(require_auth)) -> dict[str, 
 
     return {
         "v4_comparison": _load("universal/artifacts/v4_model_comparison.json"),
+        "served_pipeline_evaluation": _load("universal/artifacts/served_pipeline_evaluation.json"),
         "universal_evaluation": _load("universal/artifacts/universal_evaluation.json"),
         "classification_report": _load("universal/artifacts/classification_report.json"),
         "industrial_evaluation": _load("universal/artifacts/industrial_evaluation.json"),
-        "nilm_evaluation": _load("nilm/artifacts/nilm_evaluation.json"),
+        "nilm_evaluation": _load("nilm/artifacts/nilm_deployed_evaluation.json") or _load("nilm/artifacts/nilm_evaluation.json"),
         "legacy_hog_metrics": _load("data/metrics.json"),
     }
 
@@ -1784,8 +2039,12 @@ def v1_promote_model(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
-    if ctx.role not in {"owner", "admin"}:
-        raise HTTPException(status_code=403, detail="Only owners/admins can promote model versions.")
+    require_scope(ctx, "admin")
+    existing = session.get(ModelRegistryEntry, model_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found in registry.")
+    if existing.building_id:
+        _get_org_building(session, existing.building_id, ctx)
     try:
         res = promote_model_version(session, model_id)
     except KeyError as exc:
@@ -1810,12 +2069,12 @@ def v1_list_jobs(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
-    org_buildings = {
-        b.building_id
-        for b in session.scalars(select(Building).where(Building.organization_id == ctx.org_id)).all()
-    }
-    rows = session.scalars(select(BackgroundJob).order_by(desc(BackgroundJob.started_at_utc)).limit(limit * 2)).all()
-    filtered = [j for j in rows if j.target_id in org_buildings][:limit]
+    filtered = session.scalars(
+        select(BackgroundJob)
+        .where(BackgroundJob.organization_id == ctx.org_id)
+        .order_by(desc(BackgroundJob.started_at_utc))
+        .limit(limit)
+    ).all()
     return {
         "jobs": [
             {
@@ -1840,7 +2099,7 @@ def v1_get_job(
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     job = session.get(BackgroundJob, job_id)
-    if job is None:
+    if job is None or job.organization_id != ctx.org_id:
         raise HTTPException(status_code=404, detail=f"Background job '{job_id}' not found.")
     return {
         "job_id": job.job_id,

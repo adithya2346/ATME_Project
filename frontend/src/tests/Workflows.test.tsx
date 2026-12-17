@@ -89,7 +89,7 @@ it("renders simulation replay controls and handles anomaly acknowledgment", asyn
   render(<LiveReplayPage />);
   expect(await screen.findByText("SIMULATION REPLAY")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Step \+24h/ }));
-  await waitFor(() => expect(stepSpy).toHaveBeenCalledWith("step", "", { hours: 24 }));
+  await waitFor(() => expect(stepSpy).toHaveBeenCalledWith("step", { steps: 24 }, ""));
 
   const ackSpy = vi.spyOn(api, "updateAnomalyStatus").mockResolvedValue({ investigation_status: "acknowledged" });
   const refreshSpy = vi.fn().mockResolvedValue(undefined);

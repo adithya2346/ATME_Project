@@ -37,13 +37,45 @@ from db.session import build_engine, db_session, seed_reference_data
 from sqlalchemy.orm import sessionmaker
 
 
+_EPHEMERAL_JWT_SECRET: str | None = None
+_PLACEHOLDER_JWT_FRAGMENTS: tuple[str, ...] = (
+    "change-in-production",
+    "replace-with",
+    "changeme",
+    "dev-ephemeral",
+    "dev-secret",
+    "your-secret",
+    "placeholder",
+    "example-secret",
+)
+
+
+def _is_weak_or_placeholder_secret(sec: str) -> bool:
+    if len(sec) < 32 or len(set(sec)) < 8:
+        return True
+    low = sec.lower()
+    return any(fragment in low for fragment in _PLACEHOLDER_JWT_FRAGMENTS)
+
+
 def _jwt_secret() -> str:
+    global _EPHEMERAL_JWT_SECRET
     sec = (os.getenv("ENERGIX_JWT_SECRET") or "").strip()
+    env = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
     if sec:
+        if _is_weak_or_placeholder_secret(sec):
+            raise RuntimeError(
+                "ENERGIX_JWT_SECRET is weak or uses a placeholder value; provide a random secret (>= 32 chars)."
+            )
         return sec
-    if (os.getenv("ENERGIX_ENV") or "").strip().lower() == "production":
-        raise RuntimeError("ENERGIX_JWT_SECRET must be set (>= 32 chars) when ENERGIX_ENV=production.")
-    return "dev-ephemeral-jwt-secret-change-in-production"
+    allow_ephemeral = (os.getenv("ENERGIX_ALLOW_EPHEMERAL_JWT") or "").strip().lower() in ("1", "true", "yes", "on")
+    if allow_ephemeral and env not in ("production", "prod", "staging", "stage"):
+        if _EPHEMERAL_JWT_SECRET is None:
+            _EPHEMERAL_JWT_SECRET = secrets.token_urlsafe(48)
+        return _EPHEMERAL_JWT_SECRET
+    raise RuntimeError(
+        "ENERGIX_JWT_SECRET must be set to a strong secret (>= 32 chars). "
+        "For local development fallback only, set ENERGIX_ALLOW_EPHEMERAL_JWT=true."
+    )
 
 
 def hash_password(password: str, *, salt: str | None = None) -> str:
@@ -86,19 +118,46 @@ def decode_access_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
 
 
-def recover_stale_background_jobs(session: Session, *, max_age_minutes: int = 15) -> int:
+def recover_stale_background_jobs(
+    session: Session,
+    *,
+    max_age_minutes: int = 15,
+    job_types: tuple[str, ...] | None = None,
+    terminal_status: str = "interrupted",
+) -> int:
     """Recover background jobs stranded in queued/running across process restarts cleanly."""
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
-    stale_jobs = session.scalars(
-        select(BackgroundJob).where(BackgroundJob.status.in_(["queued", "running"]))
-    ).all()
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=max_age_minutes)
+    stmt = select(BackgroundJob).where(BackgroundJob.status.in_(["queued", "running"]))
+    if job_types:
+        stmt = stmt.where(BackgroundJob.job_type.in_(list(job_types)))
+    stale_jobs = session.scalars(stmt).all()
     recovered = 0
+    reason = (
+        "Analysis job interrupted by server restart; please re-run."
+        if terminal_status == "failed"
+        else "Server restarted or job exceeded worker heartbeat window; safe to re-run."
+    )
     for job in stale_jobs:
-        ref_time = job.started_at_utc or datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes + 1)
-        if ref_time <= cutoff or job.started_at_utc is None:
-            job.status = "interrupted"
-            job.completed_at_utc = datetime.now(timezone.utc)
-            job.failure_reason = "Server restarted or job exceeded worker heartbeat window; safe to re-run."
+        ref_time = job.started_at_utc or (now - timedelta(minutes=max_age_minutes + 1))
+        if max_age_minutes <= 0 or ref_time <= cutoff or job.started_at_utc is None:
+            job.status = terminal_status
+            job.completed_at_utc = now
+            job.failure_reason = reason
+            if isinstance(job.result_json, dict):
+                snap = dict(job.result_json)
+                snap["status"] = "failed" if terminal_status == "failed" else terminal_status
+                snap["error"] = reason
+                steps = snap.get("steps")
+                if isinstance(steps, dict):
+                    updated_steps: dict[str, Any] = {}
+                    for k, v in steps.items():
+                        if isinstance(v, dict) and v.get("status") == "processing":
+                            updated_steps[k] = {**v, "status": "failed", "error": reason}
+                        else:
+                            updated_steps[k] = v
+                    snap["steps"] = updated_steps
+                job.result_json = snap
             recovered += 1
     if recovered:
         session.flush()

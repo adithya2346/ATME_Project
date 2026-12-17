@@ -14,8 +14,16 @@ if [ "${ENERGIX_ENV:-development}" = "production" ]; then
   fi
 fi
 
+FORWARDED_ALLOW="${FORWARDED_ALLOW_IPS:-172.28.42.10,127.0.0.1}"
+if [ "$FORWARDED_ALLOW" = "*" ]; then
+  echo "ERROR: Wildcard FORWARDED_ALLOW_IPS=* is forbidden; trust Caddy only." >&2
+  exit 1
+fi
+
 echo "Running PostgreSQL migrations (alembic upgrade head)..."
 python -m alembic upgrade head
 
-echo "Starting ENERGIX AI FastAPI backend (single worker for in-process scheduler integrity)..."
-exec python -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers
+# Single-worker deployment constraint: in-memory per-IP rate limiting (_AUTH_BUCKETS in api/v1_routes.py)
+# and the in-process DayAheadScheduler are process-local; keep --workers 1 until backed by a shared store (Redis).
+echo "Starting ENERGIX AI FastAPI backend (single-worker mode required for scheduler & in-memory rate limits)..."
+exec python -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips "$FORWARDED_ALLOW"

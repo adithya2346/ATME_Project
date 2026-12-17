@@ -222,6 +222,8 @@ def optimize_xgboost() -> dict[str, Any]:
 
     val_pred_kwh = np.maximum(0.0, (bm_va + res_model.predict(val_df[opt_cols].astype(float))) * scale_va)
     val_metrics = compute_forecast_metrics(y_va_kwh, val_pred_kwh, val_df["lag_168"].to_numpy(float))
+    base_val_pred_kwh = np.maximum(0.0, bm_va * scale_va)
+    baseline_val_metrics = compute_forecast_metrics(y_va_kwh, base_val_pred_kwh, val_df["lag_168"].to_numpy(float))
 
     t_inf = time.perf_counter()
     bm_te_inf = base_model.predict(test_df[base_cols].astype(float))
@@ -249,9 +251,10 @@ def optimize_xgboost() -> dict[str, Any]:
         reverse=True,
     )
 
+    # Promote on validation metrics only (never select/promote on test_df)
     promoted = (
-        optimized_metrics["mae"] < baseline_metrics["mae"]
-        and optimized_metrics["rmse"] <= baseline_metrics["rmse"]
+        val_metrics["mae"] < baseline_val_metrics["mae"]
+        and val_metrics["rmse"] <= baseline_val_metrics["rmse"]
     )
     if promoted:
         res_model.save_model(str(RESIDUAL_XGB_PATH))

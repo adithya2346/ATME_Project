@@ -1,0 +1,130 @@
+{
+  "generated_at_utc": "2026-12-17T21:13:21.583614+00:00",
+  "enable_xgb_residual_default": false,
+  "residual_model_loaded": false,
+  "artifacts": {
+    "universal_lgbm_sha256": "16298f7315b2208d5f6883971ccd483419b2473c142d6f02c516f30dd8ebcc1e",
+    "universal_xgb_sha256": "631fabdb3db6ec79f54e36d889f05c4833cd825e4e39565ac1d0e4e176fc5998"
+  },
+  "seen_buildings_holdout": {
+    "universal_lightgbm_served": {
+      "rows": 135682,
+      "mae": 15.1756,
+      "rmse": 56.889,
+      "nrmse": 45.356,
+      "r2": 0.9092,
+      "wape": 12.099,
+      "smape": 23.845,
+      "mape_pos": 23.847,
+      "zero_actual_rows": 0,
+      "mase": 0.6565,
+      "inference_ms": 76.24
+    },
+    "universal_xgboost_served": {
+      "rows": 135682,
+      "mae": 13.2598,
+      "rmse": 51.8208,
+      "nrmse": 41.315,
+      "r2": 0.9247,
+      "wape": 10.572,
+      "smape": 18.953,
+      "mape_pos": 18.087,
+      "zero_actual_rows": 0,
+      "mase": 0.5736,
+      "inference_ms": 97.42
+    },
+    "baseline_prev_week": {
+      "rows": 135682,
+      "mae": 23.1166,
+      "rmse": 93.506,
+      "nrmse": 74.549,
+      "r2": 0.7548,
+      "wape": 18.43,
+      "smape": 18.651,
+      "mape_pos": 28.584,
+      "zero_actual_rows": 0,
+      "mase": 1.0
+    }
+  },
+  "unseen_buildings_holdout": {
+    "universal_lightgbm_served": {
+      "rows": 82651,
+      "mae": 7.3967,
+      "rmse": 14.7059,
+      "nrmse": 21.157,
+      "r2": 0.9662,
+      "wape": 10.641,
+      "smape": 41.867,
+      "mape_pos": 57.708,
+      "zero_actual_rows": 0,
+      "mase": 0.6957,
+      "inference_ms": 41.15
+    },
+    "universal_xgboost_served": {
+      "rows": 82651,
+      "mae": 7.0934,
+      "rmse": 14.7044,
+      "nrmse": 21.155,
+      "r2": 0.9662,
+      "wape": 10.205,
+      "smape": 35.887,
+      "mape_pos": 55.095,
+      "zero_actual_rows": 0,
+      "mase": 0.6671,
+      "inference_ms": 62.4
+    },
+    "baseline_prev_week": {
+      "rows": 82651,
+      "mae": 10.6325,
+      "rmse": 21.1776,
+      "nrmse": 30.467,
+      "r2": 0.9299,
+      "wape": 15.296,
+      "smape": 19.901,
+      "mape_pos": 62.564,
+      "zero_actual_rows": 0,
+      "mase": 1.0
+    }
+  },
+  "end_to_end_predict_next_24h_sample": {
+    "buildings_evaluated": 20,
+    "horizon_hours": 24,
+    "universal_lightgbm_predict_next_24h": {
+      "rows": 480,
+      "mae": 4.8768,
+      "rmse": 7.9584,
+      "nrmse": 6.431,
+      "r2": 0.9973,
+      "wape": 3.941,
+      "smape": 5.855,
+      "mape_pos": 6.268,
+      "zero_actual_rows": 0,
+      "mase": 0.6927
+    },
+    "universal_xgboost_predict_next_24h": {
+      "rows": 480,
+      "mae": 4.6089,
+      "rmse": 8.1321,
+      "nrmse": 6.572,
+      "r2": 0.9972,
+      "wape": 3.725,
+      "smape": 5.103,
+      "mape_pos": 5.271,
+      "zero_actual_rows": 0,
+      "mase": 0.6546
+    },
+    "baseline_prev_week": {
+      "rows": 480,
+      "mae": 7.0403,
+      "rmse": 13.6958,
+      "nrmse": 11.068,
+      "r2": 0.992,
+      "wape": 5.69,
+      "smape": 9.31,
+      "mape_pos": 9.638,
+      "zero_actual_rows": 0,
+      "mase": 1.0
+    }
+  },
+  "residual_audit_note": "scripts/optimize_xgboost.py previously fitted universal_xgb_residual.json on in-sample training residuals and promoted it using test_df metrics; disabled by default in UniversalForecaster serving."
+}

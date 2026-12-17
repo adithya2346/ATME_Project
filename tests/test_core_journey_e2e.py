@@ -29,10 +29,9 @@ from db.session import build_engine, check_postgres_ready, db_session
 
 
 def _pg_ready() -> bool:
-    url = os.getenv(
-        "ENERGIX_DATABASE_URL",
-        "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix",
-    )
+    url = (os.getenv("ENERGIX_TEST_DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
+    if not url:
+        return False
     ok, _ = check_postgres_ready(build_engine(url))
     return ok
 
@@ -172,10 +171,7 @@ def test_stage0_core_journey_smoke_e2e() -> None:
             assert client.get("/api/v1/buildings", headers=hdr).status_code == 401
     finally:
         if org_id or user_id:
-            url = os.getenv(
-                "ENERGIX_DATABASE_URL",
-                "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix",
-            )
+            url = (os.getenv("ENERGIX_TEST_DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
             factory = sessionmaker(bind=build_engine(url), autoflush=False, expire_on_commit=False)
             with db_session(factory) as s:
                 s.query(EnergyReading).filter(EnergyReading.building_id == bld_id).delete(synchronize_session=False)

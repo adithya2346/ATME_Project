@@ -27,7 +27,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 NILM_ARTIFACTS_DIR = PROJECT_ROOT / "nilm" / "artifacts"
 CNN_WEIGHTS_PATH = NILM_ARTIFACTS_DIR / "seq2point_cnn.pt"
 BASELINE_ARTIFACT_PATH = NILM_ARTIFACTS_DIR / "baseline_profile.json"
-EVAL_REPORT_PATH = NILM_ARTIFACTS_DIR / "nilm_evaluation.json"
+EVAL_REPORT_PATH = NILM_ARTIFACTS_DIR / "nilm_deployed_evaluation.json"
 MANIFEST_PATH = NILM_ARTIFACTS_DIR / "nilm_manifest.json"
 
 WINDOW_SIZE = 60  # Strictly causal 60-minute trailing window (zero lookahead latency)
@@ -532,12 +532,20 @@ def train_and_evaluate_nilm(
     return report
 
 
+def _resolve_model_name(arch: str, version: str | None = None) -> str:
+    if arch == "CausalSeq2PointCNNLSTM" or str(version or "").startswith("2."):
+        return "nilm_cnn_lstm_multitask_v2"
+    return "nilm_seq2point_cnn_v1"
+
+
 def load_deployed_cnn() -> tuple[Any, dict[str, Any]]:
     """Load saved CPU-compatible NILM weights (CausalSeq2PointCNNLSTM or CausalSeq2PointCNN) and metadata."""
     checkpoint = torch.load(CNN_WEIGHTS_PATH, map_location=torch.device("cpu"), weights_only=True)
     arch = str(checkpoint.get("architecture", "CausalSeq2PointCNN"))
     win_size = int(checkpoint["window_size"])
     in_ch = int(checkpoint.get("in_channels", 8 if arch == "CausalSeq2PointCNNLSTM" else 3))
+    model_name = _resolve_model_name(arch, str(checkpoint.get("version", "")))
+    checkpoint["model_name"] = model_name
 
     if arch == "CausalSeq2PointCNNLSTM":
         model: nn.Module = CausalSeq2PointCNNLSTM(in_channels=in_ch, window_size=win_size, num_targets=3)
@@ -548,11 +556,12 @@ def load_deployed_cnn() -> tuple[Any, dict[str, Any]]:
     target_scale = float(checkpoint["target_scale"])
 
     class _ScaledInferenceModel:
-        def __init__(self, net: nn.Module, scale: float, channels: int, w_size: int) -> None:
+        def __init__(self, net: nn.Module, scale: float, channels: int, w_size: int, m_name: str) -> None:
             self.net = net
             self.scale = scale
             self.in_channels = channels
             self.window_size = w_size
+            self.model_name = m_name
 
         def eval(self) -> None:
             self.net.eval()
@@ -560,7 +569,7 @@ def load_deployed_cnn() -> tuple[Any, dict[str, Any]]:
         def __call__(self, x: torch.Tensor) -> torch.Tensor:
             return self.net(x) * self.scale
 
-    return _ScaledInferenceModel(model, target_scale, in_ch, win_size), checkpoint
+    return _ScaledInferenceModel(model, target_scale, in_ch, win_size, model_name), checkpoint
 
 
 if __name__ == "__main__":

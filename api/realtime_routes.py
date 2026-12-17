@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import threading
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Body, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, status
+
+from api.v1_routes import (
+    AuthContext,
+    SESSION_COOKIE_NAME,
+    VALID_API_KEY_SCOPES,
+    enforce_endpoint_rate_limit,
+    get_pg_session,
+    require_auth,
+    require_scope,
+)
 
 from db.realtime_pg import PostgresRealtimeStore
 from db.session import get_database_url
@@ -18,6 +29,7 @@ from realtime.ingestion import IngestionError, ingest_csv_payload, ingest_readin
 from realtime.metrics import compute_rolling_metrics, compute_system_status
 from realtime.recommendations import compute_dynamic_recommendations
 from realtime.replay import ReplayController, ReplayError
+from realtime.runtime_health import get_runtime_health
 from realtime.schemas import (
     DynamicMode,
     DynamicRecommendationsResponse,
@@ -62,6 +74,9 @@ def get_runtime_services() -> tuple[RealtimeConfig, RealtimeStorage | PostgresRe
     force_pg = (os.getenv("ENERGIX_REALTIME_BACKEND") or "").strip().lower() == "postgres"
 
     if explicit_sqlite and not force_pg:
+        env_mode = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
+        if env_mode in {"production", "prod", "staging", "stage"}:
+            raise RuntimeError("SQLite (ENERGIX_DB_PATH) is forbidden in staging and production; configure PostgreSQL.")
         key = f"sqlite::{cfg.db_path.resolve()}"
         with _SERVICES_LOCK:
             storage = _STORAGES.get(key)
@@ -108,7 +123,47 @@ def shutdown_runtime_services() -> None:
             ctrl.stop_background()
 
 
-def _validate_building(storage: RealtimeStorage, raw_building_id: str) -> dict[str, Any]:
+def _require_realtime_auth(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> AuthContext:
+    """Authenticate realtime GET/POST callers via server X-API-Key (works in SQLite too) or PG JWT/cookie/org key."""
+    cfg = load_config()
+    if x_api_key and x_api_key.strip() and cfg.api_key and hmac.compare_digest(x_api_key.strip(), cfg.api_key):
+        return AuthContext(
+            actor_id="server_admin_key",
+            org_id="org_default",
+            role="admin",
+            credential_type="server_api_key",
+            scopes=sorted(VALID_API_KEY_SCOPES),
+        )
+    has_bearer = bool(authorization and authorization.strip().lower().startswith("bearer "))
+    has_cookie = bool((request.cookies.get(SESSION_COOKIE_NAME) or "").strip())
+    has_api_key = bool(x_api_key and x_api_key.strip())
+    if has_bearer or has_cookie or has_api_key:
+        pg_gen = get_pg_session()
+        session = next(pg_gen)
+        try:
+            ctx = require_auth(
+                request=request,
+                authorization=authorization,
+                x_api_key=x_api_key,
+                session=session,
+            )
+            return ctx
+        finally:
+            try:
+                next(pg_gen)
+            except StopIteration:
+                pass
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required for realtime telemetry routes.",
+    )
+
+
+def _validate_building(storage: RealtimeStorage, raw_building_id: str, ctx: AuthContext | None = None) -> dict[str, Any]:
     try:
         bid = sanitize_identifier(raw_building_id, "building_id")
     except ValueError as exc:
@@ -119,10 +174,24 @@ def _validate_building(storage: RealtimeStorage, raw_building_id: str) -> dict[s
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Building '{bid}' is not registered or is disabled.",
         )
+    if ctx is not None:
+        bld_org = str(building.get("organization_id") or "org_default")
+        if bld_org != ctx.org_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: building belongs to a different organization.",
+            )
     return building
 
 
 def _to_run_summary(row: dict[str, Any]) -> ForecastRunSummary:
+    notes_txt = str(row.get("notes") or "")
+    art_txt = str(row.get("model_artifact") or "")
+    scope_label = (
+        "universal model, not building-specific"
+        if ("universal model, not building-specific" in notes_txt.lower() or "universal/" in art_txt or art_txt == "domain_median_baseline")
+        else None
+    )
     return ForecastRunSummary(
         run_id=row["run_id"],
         building_id=row["building_id"],
@@ -141,6 +210,7 @@ def _to_run_summary(row: dict[str, Any]) -> ForecastRunSummary:
         status=row["status"],
         trigger=row["trigger"],
         notes=row["notes"],
+        model_scope_label=scope_label,
     )
 
 
@@ -207,10 +277,12 @@ def get_latest_readings(
     building_id: str = Query(..., description="Registered building identifier."),
     mode: DynamicMode = Query("live", description="Operating mode: 'live' or 'replay'."),
     limit: int = Query(168, ge=1, le=2000),
+    ctx: AuthContext = Depends(_require_realtime_auth),
 ) -> dict[str, Any]:
     """Return latest persisted readings for a building in live or replay mode."""
+    require_scope(ctx, "read")
     _, storage, _ = get_runtime_services()
-    building = _validate_building(storage, building_id)
+    building = _validate_building(storage, building_id, ctx)
     tz = resolve_timezone(str(building["timezone"]), mode=mode)
     rows = storage.get_readings_as_of(building_id=building["building_id"], mode=mode, limit=limit)
     out = [
@@ -238,14 +310,46 @@ def get_latest_readings(
     }
 
 
+def _require_realtime_control_auth(
+    request: Request,
+    authorization: str | None,
+    x_api_key: str | None,
+    cfg: RealtimeConfig,
+    *,
+    scope: str = "ingest",
+) -> AuthContext | None:
+    """Authorize mutating realtime/replay controls via user session/JWT+role OR server X-API-Key."""
+    has_user_cred = bool(
+        (authorization and authorization.strip())
+        or (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+        or (x_api_key and not (cfg.api_key and hmac.compare_digest(x_api_key.strip(), cfg.api_key)))
+    )
+    if has_user_cred:
+        with next(get_pg_session()) as pg_sess:
+            ctx = require_auth(request=request, authorization=authorization, x_api_key=x_api_key, session=pg_sess)
+        require_scope(ctx, scope)
+        return ctx
+    verify_api_key(x_api_key, cfg)
+    return None
+
+
 @router.post("/forecast/run", tags=["Forecasting"])
 def post_forecast_run(
+    request: Request,
     body: ForecastRunRequest = Body(default_factory=ForecastRunRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> dict[str, Any]:
-    """Trigger day-ahead forecast generation manually (authenticated)."""
+    """Trigger day-ahead forecast generation manually (JWT/session cookie or X-API-Key)."""
     cfg, storage, _ = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    ctx = _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="forecast")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="forecast",
+        env_var="ENERGIX_FORECAST_RATE_LIMIT_PER_MIN",
+        default_limit=60,
+        label="forecast requests",
+    )
 
     origin_dt: datetime | None = None
     if body.origin:
@@ -255,13 +359,13 @@ def post_forecast_run(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     if body.building_id:
-        building = _validate_building(storage, body.building_id)
+        building = _validate_building(storage, body.building_id, ctx)
         targets = [building["building_id"]]
     else:
         targets = [
             b["building_id"]
             for b in storage.list_buildings(enabled_only=True)
-            if b["model_applicable"]
+            if b["model_applicable"] and (ctx is None or str(b.get("organization_id") or "org_default") == ctx.org_id)
         ]
 
     runs: list[dict[str, Any]] = []
@@ -294,10 +398,12 @@ def post_forecast_run(
 def get_latest_forecast(
     building_id: str = Query(...),
     mode: DynamicMode = Query("live"),
+    ctx: AuthContext = Depends(_require_realtime_auth),
 ) -> LatestForecastResponse:
     """Return latest generated day-ahead forecast run and matched actuals if available."""
+    require_scope(ctx, "read")
     _, storage, _ = get_runtime_services()
-    building = _validate_building(storage, building_id)
+    building = _validate_building(storage, building_id, ctx)
     latest = storage.get_latest_forecast(building_id=building["building_id"], mode=mode)
     if latest is None:
         raise HTTPException(
@@ -328,10 +434,12 @@ def get_forecast_history(
     building_id: str = Query(...),
     mode: DynamicMode = Query("live"),
     limit: int = Query(50, ge=1, le=200),
+    ctx: AuthContext = Depends(_require_realtime_auth),
 ) -> ForecastHistoryResponse:
     """Return versioned audit history of forecast runs for a building."""
+    require_scope(ctx, "read")
     _, storage, _ = get_runtime_services()
-    building = _validate_building(storage, building_id)
+    building = _validate_building(storage, building_id, ctx)
     rows = storage.list_forecast_history(building_id=building["building_id"], mode=mode, limit=limit)
     return ForecastHistoryResponse(
         mode=mode,
@@ -341,10 +449,44 @@ def get_forecast_history(
 
 
 @router.get("/status", response_model=SystemStatusResponse, tags=["Status"])
-def get_system_status(mode: DynamicMode = Query("live")) -> SystemStatusResponse:
+def get_system_status(
+    mode: DynamicMode = Query("live"),
+    ctx: AuthContext = Depends(_require_realtime_auth),
+) -> SystemStatusResponse:
     """Return operating mode, model availability, DB health, and per-building freshness state."""
-    cfg, storage, _ = get_runtime_services()
+    require_scope(ctx, "read")
+    rt_health = get_runtime_health()
+    try:
+        cfg, storage, _ = get_runtime_services()
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
+            return SystemStatusResponse(
+                mode=mode,
+                system_time_utc=datetime.now().astimezone().isoformat(),
+                simulated_time_utc=None,
+                scheduler_enabled=False,
+                scheduler_running=False,
+                model_loaded=get_model_registry().model_loaded("deployment"),
+                evaluation_model_loaded=get_model_registry().model_loaded("evaluation"),
+                database_ok=False,
+                degraded=True,
+                overall_health="DATABASE_UNAVAILABLE",
+                status_detail=rt_health.get("detail") or str(exc.detail),
+                buildings=[],
+            )
+        raise
     status_dict = compute_system_status(storage, cfg, mode=mode, registry=get_model_registry())
+    status_dict["scheduler_running"] = bool(rt_health.get("scheduler_running", False) and status_dict.get("database_ok", False))
+    status_dict["degraded"] = bool(rt_health.get("degraded", False) or not status_dict.get("database_ok", True))
+    status_dict["status_detail"] = rt_health.get("detail")
+    status_dict["buildings"] = [
+        b
+        for b in status_dict.get("buildings", [])
+        if str(
+            (storage.get_building(b["building_id"]) or {}).get("organization_id") or "org_default"
+        )
+        == ctx.org_id
+    ]
     return SystemStatusResponse(**status_dict)
 
 
@@ -352,12 +494,14 @@ def get_system_status(mode: DynamicMode = Query("live")) -> SystemStatusResponse
 def get_rolling_metrics(
     mode: DynamicMode = Query("replay"),
     building_id: str | None = Query(None),
+    ctx: AuthContext = Depends(_require_realtime_auth),
 ) -> RollingMetricsResponse:
     """Return rolling out-of-sample MAE, RMSE, MAPE, and weekly baseline comparison."""
+    require_scope(ctx, "read")
     _, storage, _ = get_runtime_services()
     resolved_bid: str | None = None
     if building_id is not None and building_id.strip():
-        resolved_bid = _validate_building(storage, building_id)["building_id"]
+        resolved_bid = _validate_building(storage, building_id, ctx)["building_id"]
     payload = compute_rolling_metrics(storage, mode=mode, building_id=resolved_bid)
     return RollingMetricsResponse(**payload)
 
@@ -366,10 +510,12 @@ def get_rolling_metrics(
 def get_latest_recommendations(
     building_id: str = Query(...),
     mode: DynamicMode = Query("live"),
+    ctx: AuthContext = Depends(_require_realtime_auth),
 ) -> DynamicRecommendationsResponse:
     """Return dynamic energy recommendations computed from latest mode readings and forecasts."""
+    require_scope(ctx, "read")
     cfg, storage, _ = get_runtime_services()
-    building = _validate_building(storage, building_id)
+    building = _validate_building(storage, building_id, ctx)
     payload = compute_dynamic_recommendations(
         storage,
         building_id=building["building_id"],
@@ -383,18 +529,21 @@ def get_latest_recommendations(
 # Simulation Replay Controls
 # ------------------------------------------------------------------
 @router.get("/replay/status", response_model=ReplayStatusResponse, tags=["Replay"])
-def get_replay_status() -> ReplayStatusResponse:
+def get_replay_status(ctx: AuthContext = Depends(_require_realtime_auth)) -> ReplayStatusResponse:
+    require_scope(ctx, "read")
     _, _, replay = get_runtime_services()
     return ReplayStatusResponse(**replay.status())
 
 
 @router.post("/replay/start", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_start(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(
             **replay.start(speed=body.speed, start_date=body.start_date, end_date=body.end_date)
@@ -404,19 +553,25 @@ def post_replay_start(
 
 
 @router.post("/replay/pause", response_model=ReplayStatusResponse, tags=["Replay"])
-def post_replay_pause(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> ReplayStatusResponse:
+def post_replay_pause(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     return ReplayStatusResponse(**replay.pause())
 
 
 @router.post("/replay/resume", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_resume(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(**replay.resume(speed=body.speed))
     except ReplayError as exc:
@@ -425,11 +580,13 @@ def post_replay_resume(
 
 @router.post("/replay/step", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_step(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(
             **replay.step(
@@ -445,11 +602,13 @@ def post_replay_step(
 
 @router.post("/replay/reset", response_model=ReplayStatusResponse, tags=["Replay"])
 def post_replay_reset(
+    request: Request,
     body: ReplayControlRequest = Body(default_factory=ReplayControlRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> ReplayStatusResponse:
     cfg, _, replay = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    _require_realtime_control_auth(request, authorization, x_api_key, cfg, scope="ingest")
     try:
         return ReplayStatusResponse(
             **replay.reset(start_date=body.start_date, end_date=body.end_date, speed=body.speed)

@@ -5,7 +5,9 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceDot,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -108,14 +110,20 @@ export const RechartsEnergyChart: React.FC<{
 
   let peakActual: { t: string; val: number } | null = null;
   let peakForecast: { t: string; val: number } | null = null;
+  let forecastStart: string | null = null;
+  let lastActual: string | null = null;
   for (const pt of data) {
     if (pt.actual !== undefined && pt.actual !== null && Number.isFinite(pt.actual)) {
+      lastActual = pt.t;
       if (!peakActual || pt.actual > peakActual.val) peakActual = { t: pt.t, val: pt.actual };
     }
     if (pt.forecast !== undefined && pt.forecast !== null && Number.isFinite(pt.forecast)) {
+      if (!forecastStart) forecastStart = pt.t;
       if (!peakForecast || pt.forecast > peakForecast.val) peakForecast = { t: pt.t, val: pt.forecast };
     }
   }
+  const lastStamp = data[data.length - 1]?.t ?? null;
+  const showForecastZone = Boolean(lastActual && forecastStart && lastStamp && forecastStart !== lastStamp);
 
   return (
     <figure aria-label={title} className="space-y-3">
@@ -172,6 +180,17 @@ export const RechartsEnergyChart: React.FC<{
               </linearGradient>
             </defs>
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
+            {showForecastZone && forecastStart && lastStamp && (
+              <ReferenceArea x1={forecastStart} x2={lastStamp} fill="var(--foreground)" fillOpacity={0.035} />
+            )}
+            {showForecastZone && forecastStart && (
+              <ReferenceLine
+                x={forecastStart}
+                stroke="var(--foreground)"
+                strokeOpacity={0.35}
+                strokeDasharray="3 5"
+              />
+            )}
             <XAxis
               dataKey="t"
               tickFormatter={formatShortTime}

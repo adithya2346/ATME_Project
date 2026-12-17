@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import re
 import threading
-import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 import anyio
 import pandas as pd
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from sqlalchemy.orm import Session, sessionmaker
 
-from api.v1_routes import AuthContext, require_auth
+from api.v1_routes import (
+    AuthContext,
+    enforce_endpoint_rate_limit,
+    get_pg_session,
+    get_pg_session_factory,
+    require_auth,
+    require_scope,
+)
+from db.models import BackgroundJob
 from nilm.datasets import UCI_HOUSEHOLD_1MIN_CSV_GZ
 from universal.energy_pipeline import (
     MAX_ANALYZE_CSV_BYTES,
@@ -28,18 +38,40 @@ logger = logging.getLogger(__name__)
 energy_router = APIRouter(prefix="/api/v1/energy", tags=["energy-intelligence"])
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_JOBS_LOCK = threading.Lock()
-_ANALYZE_JOBS: dict[str, dict[str, Any]] = {}
-_MAX_ANALYZE_JOBS = 128
-
 _CLEAN_CSV_PATH = Path("data/clean.csv")
+_STEP_PROGRESS = {"forecasting": 33.3, "nilm": 66.7, "recommendations": 100.0}
 
 
-def _prune_jobs_unlocked() -> None:
-    if len(_ANALYZE_JOBS) < _MAX_ANALYZE_JOBS:
-        return
-    oldest_id = min(_ANALYZE_JOBS.items(), key=lambda kv: kv[1].get("_created_mono", 0.0))[0]
-    _ANALYZE_JOBS.pop(oldest_id, None)
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def _serialize_analysis_job(job: BackgroundJob) -> dict[str, Any]:
+    raw_snap = copy.deepcopy(job.result_json) if isinstance(job.result_json, dict) else {}
+    raw_snap.setdefault("job_id", job.job_id)
+    if job.status in {"queued", "running"}:
+        ui_status = "processing"
+    elif job.status == "completed":
+        ui_status = "completed"
+    else:
+        ui_status = "failed"
+    raw_snap["status"] = ui_status
+    if ui_status == "failed" and not raw_snap.get("error"):
+        raw_snap["error"] = job.failure_reason or "Analysis job failed."
+    raw_snap.setdefault("steps", {
+        "forecasting": {"status": "waiting", "error": None},
+        "nilm": {"status": "waiting", "error": None},
+        "recommendations": {"status": "waiting", "error": None},
+    })
+    return raw_snap
 
 
 def _validate_upload_metadata(file: UploadFile, raw_bytes: bytes) -> str:
@@ -98,19 +130,52 @@ def _validate_user_form(
     }
 
 
-def _run_background_job(job_id: str, raw_bytes: bytes, filename: str, user_details: dict[str, Any]) -> None:
-    def _on_step(step: str, step_status: str, result: dict[str, Any] | None, err: str | None) -> None:
-        with _JOBS_LOCK:
-            job = _ANALYZE_JOBS.get(job_id)
-            if not job:
+def _resolve_request_id(request: Request) -> str:
+    raw = (request.headers.get("X-Request-ID") or "").strip()
+    if raw and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", raw):
+        return raw
+    return f"req_{uuid.uuid4().hex[:12]}"
+
+
+def _run_background_job(
+    job_id: str,
+    raw_bytes: bytes,
+    filename: str,
+    user_details: dict[str, Any],
+    request_id: str,
+    session_factory: sessionmaker[Session],
+) -> None:
+    def _mutate_job(mutator: Any) -> None:
+        s = session_factory()
+        try:
+            job = s.get(BackgroundJob, job_id)
+            if job is None:
                 return
-            job["steps"][step] = {"status": step_status, "error": err}
+            mutator(job)
+            s.commit()
+        except Exception:
+            s.rollback()
+            logger.exception("Failed updating BackgroundJob %s state (request_id=%s)", job_id, request_id)
+        finally:
+            s.close()
+
+    def _on_step(step: str, step_status: str, result: dict[str, Any] | None, err: str | None) -> None:
+        def _apply(job: BackgroundJob) -> None:
+            snap = copy.deepcopy(job.result_json) if isinstance(job.result_json, dict) else {"job_id": job.job_id}
+            steps = dict(snap.get("steps") or {})
+            steps[step] = {"status": step_status, "error": err}
+            snap["steps"] = steps
             if step == "forecasting" and result is not None:
-                job["forecast_result"] = result
+                snap["forecast_result"] = _json_safe(result)
             elif step == "nilm" and result is not None:
-                job["nilm_result"] = result
+                snap["nilm_result"] = _json_safe(result)
             elif step == "recommendations" and result is not None:
-                job["recommendation_result"] = result
+                snap["recommendation_result"] = _json_safe(result)
+            if step_status == "completed":
+                job.progress_pct = max(float(job.progress_pct or 0.0), _STEP_PROGRESS.get(step, 0.0))
+            job.result_json = _json_safe(snap)
+
+        _mutate_job(_apply)
 
     try:
         out = execute_sequential_energy_analysis(
@@ -119,25 +184,53 @@ def _run_background_job(job_id: str, raw_bytes: bytes, filename: str, user_detai
             user_details=user_details,
             on_step_update=_on_step,
         )
-        with _JOBS_LOCK:
-            job = _ANALYZE_JOBS.get(job_id)
-            if job:
-                job["status"] = "completed"
-                job["generated_at_utc"] = out["generated_at_utc"]
-                job["user_details"] = out["user_details"]
-                job["csv_metadata"] = out["csv_metadata"]
-                job["summary"] = out["summary"]
-    except Exception as exc:
-        logger.warning("Energy analysis background job %s failed: %s", job_id, exc)
-        with _JOBS_LOCK:
-            job = _ANALYZE_JOBS.get(job_id)
-            if job:
-                job["status"] = "failed"
-                job["error"] = str(exc)
+
+        def _finish(job: BackgroundJob) -> None:
+            snap = copy.deepcopy(job.result_json) if isinstance(job.result_json, dict) else {"job_id": job.job_id}
+            snap["status"] = "completed"
+            snap["generated_at_utc"] = out["generated_at_utc"]
+            snap["user_details"] = out["user_details"]
+            snap["csv_metadata"] = out["csv_metadata"]
+            snap["summary"] = out["summary"]
+            job.status = "completed"
+            job.progress_pct = 100.0
+            job.completed_at_utc = datetime.now(timezone.utc)
+            job.result_json = _json_safe(snap)
+
+        _mutate_job(_finish)
+    except ValueError as exc:
+        logger.warning("Energy analysis background job %s validation error (request_id=%s): %s", job_id, request_id, exc)
+        err_msg = str(exc)
+
+        def _fail_val(job: BackgroundJob) -> None:
+            snap = copy.deepcopy(job.result_json) if isinstance(job.result_json, dict) else {"job_id": job.job_id}
+            snap["status"] = "failed"
+            snap["error"] = err_msg
+            job.status = "failed"
+            job.completed_at_utc = datetime.now(timezone.utc)
+            job.failure_reason = err_msg
+            job.result_json = _json_safe(snap)
+
+        _mutate_job(_fail_val)
+    except Exception:
+        logger.exception("Energy analysis background job %s failed (request_id=%s)", job_id, request_id)
+        safe_msg = f"Energy analysis failed (reference: {request_id})."
+
+        def _fail_exc(job: BackgroundJob) -> None:
+            snap = copy.deepcopy(job.result_json) if isinstance(job.result_json, dict) else {"job_id": job.job_id}
+            snap["status"] = "failed"
+            snap["error"] = safe_msg
+            job.status = "failed"
+            job.completed_at_utc = datetime.now(timezone.utc)
+            job.failure_reason = safe_msg
+            job.result_json = _json_safe(snap)
+
+        _mutate_job(_fail_exc)
 
 
 @energy_router.post("/analyze")
 async def analyze_energy_consumption(
+    request: Request,
     file: UploadFile = File(...),
     full_name: str = Form(...),
     email: str = Form(...),
@@ -149,8 +242,18 @@ async def analyze_energy_consumption(
     monthly_budget_inr: float = Form(..., ge=0.0, le=1_000_000_000.0),
     async_mode: bool = Query(False),
     ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     """Validate user inputs + CSV and execute XGBoost -> NILM -> Recommendations sequentially without blocking the event loop."""
+    request_id = _resolve_request_id(request)
+    require_scope(ctx, "analyze")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="analyze",
+        env_var="ENERGIX_ANALYZE_RATE_LIMIT_PER_MIN",
+        default_limit=20,
+        label="analysis requests",
+    )
     user_details = _validate_user_form(
         full_name=full_name,
         email=email,
@@ -181,11 +284,8 @@ async def analyze_energy_consumption(
         job_id = f"energy_{uuid.uuid4().hex[:12]}"
         job_record: dict[str, Any] = {
             "job_id": job_id,
-            "organization_id": ctx.org_id,
-            "actor_id": ctx.actor_id,
             "status": "processing",
             "error": None,
-            "_created_mono": time.monotonic(),
             "user_details": {
                 **user_details,
                 "normalized_category": prep.building_category,
@@ -214,17 +314,28 @@ async def analyze_energy_consumption(
             "recommendation_result": None,
             "summary": None,
         }
-        with _JOBS_LOCK:
-            _prune_jobs_unlocked()
-            _ANALYZE_JOBS[job_id] = job_record
+        session_factory = get_pg_session_factory()
+        session.add(
+            BackgroundJob(
+                job_id=job_id,
+                organization_id=ctx.org_id,
+                job_type="energy_analysis",
+                target_id=prep.filename[:64],
+                status="running",
+                progress_pct=0.0,
+                started_at_utc=datetime.now(timezone.utc),
+                result_json=_json_safe(job_record),
+            )
+        )
+        session.commit()
 
         worker = threading.Thread(
             target=_run_background_job,
-            args=(job_id, raw_bytes, filename, user_details),
+            args=(job_id, raw_bytes, filename, user_details, request_id, session_factory),
             daemon=True,
         )
         worker.start()
-        return {k: v for k, v in job_record.items() if not k.startswith("_") and k not in {"organization_id", "actor_id"}}
+        return job_record
 
     try:
         return await anyio.to_thread.run_sync(
@@ -237,10 +348,10 @@ async def analyze_energy_consumption(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("Energy analysis pipeline failure")
+        logger.exception("Energy analysis pipeline failure (request_id=%s)", request_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Energy analysis pipeline failed: {exc}",
+            detail=f"Energy analysis failed (reference: {request_id}).",
         ) from exc
 
 
@@ -248,15 +359,13 @@ async def analyze_energy_consumption(
 def get_energy_analysis_job(
     job_id: str,
     ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
-    """Poll progressive step statuses and completed model outputs for an async energy analysis run."""
-    with _JOBS_LOCK:
-        job = _ANALYZE_JOBS.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Analysis job '{job_id}' not found.")
-        if job["organization_id"] != ctx.org_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: analysis job belongs to another organization.")
-        return {k: v for k, v in job.items() if not k.startswith("_") and k not in {"organization_id", "actor_id"}}
+    """Poll progressive step statuses and completed model outputs for a PostgreSQL-backed analysis job."""
+    job = session.get(BackgroundJob, job_id)
+    if job is None or job.job_type != "energy_analysis" or job.organization_id != ctx.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Analysis job '{job_id}' not found.")
+    return _serialize_analysis_job(job)
 
 
 @energy_router.get("/sample-csv")

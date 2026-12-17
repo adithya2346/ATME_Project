@@ -78,8 +78,18 @@ def compute_system_status(
             health_state = "MODEL_UNAVAILABLE"
             degraded_reason = "Required LightGBM model artifact failed to load."
         elif not model_applicable:
-            health_state = "DEGRADED"
-            degraded_reason = "No validated LightGBM building mapping (model_applicable=0)."
+            if history_hours >= config.min_history_hours:
+                health_state = "READY"
+                degraded_reason = "universal model, not building-specific"
+            elif history_hours >= 24:
+                health_state = "DEGRADED"
+                degraded_reason = f"universal model, not building-specific ({history_hours}h < {config.min_history_hours}h)."
+            elif history_hours >= 2:
+                health_state = "DEGRADED"
+                degraded_reason = f"universal model, not building-specific; limited history ({history_hours}h < 24h)."
+            else:
+                health_state = "AWAITING_DATA"
+                degraded_reason = "universal model, not building-specific; waiting for >=2h hourly readings."
         elif latest_reading is None:
             health_state = "AWAITING_DATA"
             degraded_reason = (

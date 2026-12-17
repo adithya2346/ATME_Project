@@ -34,9 +34,17 @@ export function ForecastResultSection({ fc }: { fc: EnergyForecastResult }) {
           <TrendingUp className="size-4 text-glow" aria-hidden="true" />
           <h2>Section 2: XGBoost Energy Consumption Forecast</h2>
         </div>
-        <span className="rounded-full border border-glow/40 bg-glow/10 px-3 py-0.5 font-mono text-[10px] uppercase text-glow">
-          Model: {fc.model_used} ({fc.history_hours_used}h input)
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {fc.confidence_level && fc.confidence_level !== "normal" && (
+            <span className="rounded-full border border-signal/50 bg-signal/15 px-3 py-0.5 font-mono text-[10px] uppercase text-signal">
+              {fc.confidence_level === "low" ? "Low confidence (<24h)" : "Degraded (24–191h)"}
+            </span>
+          )}
+          <span className="rounded-full border border-glow/40 bg-glow/10 px-3 py-0.5 font-mono text-[10px] uppercase text-glow">
+            Model: {fc.model_used}
+            {fc.method_used ? ` · ${fc.method_used}` : ""} ({fc.history_hours_used}h input)
+          </span>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">

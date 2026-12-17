@@ -182,38 +182,34 @@ def personalize_and_evaluate_building(
             "valid_hours": len(valid),
         }
 
-    # Strict chronological split: 70% local train, 15% early-stop val (192h gap), 15% untouched holdout test (192h gap)
+    # Strict chronological split: train -> gap -> validation (candidate selection) -> gap -> untouched test (promotion gate)
     n = len(valid)
-    tr_end = int(n * 0.65)
-    va_start = tr_end + 192
-    va_end = int(n * 0.82)
-    te_start = va_end + 192
-    if va_end <= va_start + 48 or n <= te_start + 48:
-        # Fallback cleanly to 75% train / 25% test with 192h gap for ~30-day buildings
-        tr_end = int(n * 0.70)
-        te_start = min(tr_end + 192, int(n * 0.78))
-        va_df = valid.iloc[max(0, tr_end - 96) : tr_end].copy()
-        tr_df = valid.iloc[: max(1, tr_end - 96)].copy()
-        te_df = valid.iloc[te_start:].copy()
-    else:
-        tr_df = valid.iloc[:tr_end].copy()
-        va_df = valid.iloc[va_start:va_end].copy()
-        te_df = valid.iloc[te_start:].copy()
+    gap = min(192, max(24, n // 15))
+    tr_end = int(n * 0.55)
+    va_start = tr_end + gap
+    va_end = int(n * 0.78)
+    te_start = va_end + gap
+    if va_end - va_start < 48 or n - te_start < 48:
+        gap = 24
+        va_start = tr_end + gap
+        va_end = int(n * 0.78)
+        te_start = va_end + gap
+    tr_df = valid.iloc[:tr_end].copy()
+    va_df = valid.iloc[va_start:va_end].copy()
+    te_df = valid.iloc[te_start:].copy()
 
     feat_cols = list(UNIVERSAL_FEATURE_COLUMNS)
-    # Global baseline prediction on exact same untouched holdout test set
-    te_global_ratio = booster_global.predict(te_df[feat_cols])
-    te_scales = te_df["scale_kwh"].to_numpy(dtype=float)
-    te_global_kwh = np.maximum(0.0, te_global_ratio * te_scales)
-    y_test = te_df["energy_kwh"].to_numpy(dtype=float)
-    global_metrics = compute_forecast_metrics(y_test, te_global_kwh, te_df["lag_168"].to_numpy(dtype=float))
 
-    # Train building-specific LightGBM directly on this building's chronological history
-    y_tr_ratio = np.clip(tr_df["energy_kwh"].to_numpy(dtype=float) / tr_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
-    y_va_ratio = np.clip(va_df["energy_kwh"].to_numpy(dtype=float) / va_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
+    # Fit candidate models strictly within tr_df so va_df stays unseen for selection
+    fit_split = max(1, int(len(tr_df) * 0.80))
+    tr_fit_df = tr_df.iloc[:fit_split]
+    tr_es_df = tr_df.iloc[fit_split:] if fit_split < len(tr_df) - 10 else tr_df.iloc[-min(48, len(tr_df)):]
 
-    dtrain = lgb.Dataset(tr_df[feat_cols], label=y_tr_ratio, free_raw_data=False)
-    dval = lgb.Dataset(va_df[feat_cols], label=y_va_ratio, reference=dtrain, free_raw_data=False)
+    y_fit_ratio = np.clip(tr_fit_df["energy_kwh"].to_numpy(dtype=float) / tr_fit_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
+    y_es_ratio = np.clip(tr_es_df["energy_kwh"].to_numpy(dtype=float) / tr_es_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
+
+    dtrain = lgb.Dataset(tr_fit_df[feat_cols], label=y_fit_ratio, free_raw_data=False)
+    des = lgb.Dataset(tr_es_df[feat_cols], label=y_es_ratio, reference=dtrain, free_raw_data=False)
     params = {
         "objective": "regression",
         "metric": "l1",
@@ -229,18 +225,11 @@ def personalize_and_evaluate_building(
         params,
         dtrain,
         num_boost_round=250,
-        valid_sets=[dval],
+        valid_sets=[des],
         callbacks=[lgb.early_stopping(stopping_rounds=25, verbose=False)],
     )
 
-    te_local_kwh = np.maximum(0.0, local_booster.predict(te_df[feat_cols]) * te_scales)
-    te_blend_kwh = 0.5 * te_global_kwh + 0.5 * te_local_kwh
-    local_metrics = compute_forecast_metrics(y_test, te_local_kwh, te_df["lag_168"].to_numpy(dtype=float))
-    blend_metrics = compute_forecast_metrics(y_test, te_blend_kwh, te_df["lag_168"].to_numpy(dtype=float))
-
-    # Also fit Ridge calibration / linear residual adapter strictly on training+validation slice
-    cal_df = pd.concat([tr_df, va_df], ignore_index=True)
-    y_cal_ratio = np.clip(cal_df["energy_kwh"].to_numpy(dtype=float) / cal_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
+    y_tr_ratio = np.clip(tr_df["energy_kwh"].to_numpy(dtype=float) / tr_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
     ridge_model = Pipeline(
         [
             ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
@@ -248,22 +237,52 @@ def personalize_and_evaluate_building(
             ("reg", Ridge(alpha=10.0, random_state=42)),
         ]
     )
-    ridge_model.fit(cal_df[feat_cols].astype(float), y_cal_ratio)
-    te_ridge_kwh = np.maximum(0.0, ridge_model.predict(te_df[feat_cols].astype(float)) * te_scales)
-    ridge_metrics = compute_forecast_metrics(y_test, te_ridge_kwh, te_df["lag_168"].to_numpy(dtype=float))
+    ridge_model.fit(tr_df[feat_cols].astype(float), y_tr_ratio)
+
+    # Candidate selection strictly on validation split (va_df)
+    va_scales = va_df["scale_kwh"].to_numpy(dtype=float)
+    y_val = va_df["energy_kwh"].to_numpy(dtype=float)
+    bw_val = va_df["lag_168"].to_numpy(dtype=float)
+    va_global_kwh = np.maximum(0.0, booster_global.predict(va_df[feat_cols]) * va_scales)
+    va_local_kwh = np.maximum(0.0, local_booster.predict(va_df[feat_cols]) * va_scales)
+    va_blend_kwh = 0.5 * va_global_kwh + 0.5 * va_local_kwh
+    va_ridge_kwh = np.maximum(0.0, ridge_model.predict(va_df[feat_cols].astype(float)) * va_scales)
+
+    val_global_metrics = compute_forecast_metrics(y_val, va_global_kwh, bw_val)
+    val_local_metrics = compute_forecast_metrics(y_val, va_local_kwh, bw_val)
+    val_blend_metrics = compute_forecast_metrics(y_val, va_blend_kwh, bw_val)
+    val_ridge_metrics = compute_forecast_metrics(y_val, va_ridge_kwh, bw_val)
 
     candidates = [
-        ("personalized_local_lgbm", local_metrics, ".txt", None),
-        ("personalized_blend_with_global", blend_metrics, ".txt", None),
-        ("personalized_ridge_calibration", ridge_metrics, ".joblib", ridge_model),
+        ("personalized_local_lgbm", val_local_metrics, ".txt", None),
+        ("personalized_blend_with_global", val_blend_metrics, ".txt", None),
+        ("personalized_ridge_calibration", val_ridge_metrics, ".joblib", ridge_model),
     ]
     valid_candidates = [c for c in candidates if c[1].get("mae") is not None]
-    best_strategy, chosen_metrics, best_ext, best_ridge = min(valid_candidates, key=lambda c: float(c[1]["mae"]))
+    best_strategy, val_chosen_metrics, best_ext, best_ridge = min(valid_candidates, key=lambda c: float(c[1]["mae"]))
+
+    # Evaluate Global baseline and ONLY the single validation-selected candidate once on untouched test split (te_df)
+    te_scales = te_df["scale_kwh"].to_numpy(dtype=float)
+    y_test = te_df["energy_kwh"].to_numpy(dtype=float)
+    bw_test = te_df["lag_168"].to_numpy(dtype=float)
+    te_global_kwh = np.maximum(0.0, booster_global.predict(te_df[feat_cols]) * te_scales)
+    global_metrics = compute_forecast_metrics(y_test, te_global_kwh, bw_test)
+
+    if best_strategy == "personalized_local_lgbm":
+        te_chosen_kwh = np.maximum(0.0, local_booster.predict(te_df[feat_cols]) * te_scales)
+    elif best_strategy == "personalized_blend_with_global":
+        te_local_kwh = np.maximum(0.0, local_booster.predict(te_df[feat_cols]) * te_scales)
+        te_chosen_kwh = 0.5 * te_global_kwh + 0.5 * te_local_kwh
+    else:
+        te_chosen_kwh = np.maximum(0.0, ridge_model.predict(te_df[feat_cols].astype(float)) * te_scales)
+    chosen_metrics = compute_forecast_metrics(y_test, te_chosen_kwh, bw_test)
 
     global_mae = float(global_metrics["mae"])
     chosen_mae = float(chosen_metrics["mae"])
+    val_global_mae = float(val_global_metrics["mae"])
+    val_chosen_mae = float(val_chosen_metrics["mae"])
     improvement_pct = round(((global_mae - chosen_mae) / global_mae) * 100.0, 2) if global_mae > 1e-6 else 0.0
-    promoted = chosen_mae < global_mae
+    promoted = (val_chosen_mae < val_global_mae) and (chosen_mae < global_mae)
 
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     safe_bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in building_id)
@@ -295,13 +314,17 @@ def personalize_and_evaluate_building(
         "lifecycle_status": "ACTIVE" if promoted else "REJECTED_KEEP_GLOBAL",
         "strategy": best_strategy if promoted else "universal_global_model",
         "blend_weight_local": (0.5 if best_strategy == "personalized_blend_with_global" else 1.0) if promoted else 0.0,
+        "selection_split": "validation",
+        "evaluation_split": "untouched_test",
+        "validation_rows": int(len(va_df)),
         "holdout_rows": int(len(te_df)),
+        "validation_global_metrics": val_global_metrics,
         "global_metrics": global_metrics,
         "personalized_metrics": chosen_metrics,
         "candidate_metrics": {
-            "local_lgbm": local_metrics,
-            "blend_with_global": blend_metrics,
-            "ridge_calibration": ridge_metrics,
+            "local_lgbm": val_local_metrics,
+            "blend_with_global": val_blend_metrics,
+            "ridge_calibration": val_ridge_metrics,
         },
         "mae_improvement_pct": improvement_pct,
         "active_model_path": rel_or_abs if promoted else prior_active,

@@ -7,6 +7,7 @@ const BACKEND_PROXY = {
   "/forecast": "http://127.0.0.1:8000",
   "/recommendations": "http://127.0.0.1:8000",
   "/metrics": "http://127.0.0.1:8000",
+  "/readings": "http://127.0.0.1:8000",
   "/summary": "http://127.0.0.1:8000",
   "/status": "http://127.0.0.1:8000",
   "/replay": "http://127.0.0.1:8000",
@@ -35,9 +36,6 @@ export default defineConfig({
           }
           if (id.includes("node_modules/lucide-react")) {
             return "vendor-icons";
-          }
-          if (id.includes("node_modules/@tanstack/")) {
-            return "vendor-query";
           }
           if (id.includes("node_modules/react")) {
             return "vendor-react";

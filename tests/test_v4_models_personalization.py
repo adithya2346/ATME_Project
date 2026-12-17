@@ -61,7 +61,8 @@ def test_v4_benchmark_and_xgboost_coldstart_artifacts_valid() -> None:
 
     cs_pred = fc.predict_cold_start_24h(target_timestamps_utc=targets, building_category="Commercial", floor_area_m2=2500.0)
     assert len(cs_pred) == 24
-    assert (cs_pred["method"] == "cold_start_lag_free_prior").all()
+    # Task 8: cold-start serving switched from lag-free ML prior (WAPE 87.55/95.92) to domain median baseline (WAPE 80.37)
+    assert (cs_pred["method"] == "domain_median_baseline").all()
     assert np.isfinite(cs_pred["predicted_kwh"]).all() and (cs_pred["predicted_kwh"] > 0).all()
 
 

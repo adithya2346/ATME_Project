@@ -1,5 +1,4 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import { type AuthSession, api } from "./lib/api";
 import { type PageKey } from "./lib/navigation";
@@ -26,10 +25,6 @@ const ModelsPage = lazy(() => import("./pages/ModelsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 export type { PageKey };
-
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
-});
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -58,16 +53,14 @@ export default function App() {
 
   return (
     <RootErrorBoundary>
-      <QueryClientProvider client={queryClient}>
-        <LocationWeatherProvider token={session?.token ?? null}>
-          <Workspace
-            key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
-            session={session}
-            sessionChecked={sessionChecked}
-            setSession={setSession}
-          />
-        </LocationWeatherProvider>
-      </QueryClientProvider>
+      <LocationWeatherProvider token={session?.token ?? null}>
+        <Workspace
+          key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
+          session={session}
+          sessionChecked={sessionChecked}
+          setSession={setSession}
+        />
+      </LocationWeatherProvider>
     </RootErrorBoundary>
   );
 }
@@ -93,14 +86,12 @@ function Workspace({
       await api.logout(session.token).catch(() => {});
     }
     scrubLegacySessionStorage();
-    queryClient.clear();
     setSession(null);
     pushRoute("overview", { replace: true });
   }, [session?.token, setSession]);
 
   const handleSessionExpired = useCallback(() => {
     scrubLegacySessionStorage();
-    queryClient.clear();
     setSession(null);
   }, [setSession]);
 
@@ -204,10 +195,23 @@ function Workspace({
             <span>Partial workspace sync: {ws.partialWarnings.join(" · ")}</span>
             <button
               type="button"
-              onClick={() => void ws.refreshOrgLists()}
+              onClick={() => void ws.retryAll()}
               className="rounded-lg border border-hairline px-2.5 py-1 text-foreground hover:border-glow/40"
             >
               Retry Sync
+            </button>
+          </div>
+        )}
+
+        {ws.buildingWarnings.length > 0 && !ws.globalError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-2.5 text-xs text-amber">
+            <span>Partial building data error: {ws.buildingWarnings.join(" · ")}</span>
+            <button
+              type="button"
+              onClick={() => void ws.refreshSelectedBuilding()}
+              className="rounded-lg border border-hairline bg-background px-2.5 py-1 text-foreground hover:border-glow/40"
+            >
+              Retry Load
             </button>
           </div>
         )}
@@ -254,7 +258,14 @@ function Workspace({
               forecast={ws.forecast}
               histMetrics={ws.histMetrics}
               loadingForecast={ws.loadingForecast}
-              onGenerateForecast={() => void ws.runForecast({})}
+              forecastMsg={ws.forecastMsg}
+              onGenerateForecast={() =>
+                void ws.runForecast(
+                  ws.readings.length > 0 && ws.readings.every((r) => r.provenance_class === "historical_data")
+                    ? { mode: "historical" }
+                    : {}
+                )
+              }
               onOpenBuildings={() => navigate("buildings")}
               onOpenOptimization={() => navigate("optimization")}
             />
@@ -298,7 +309,7 @@ function Workspace({
               onRefreshAll={ws.refreshOrgLists}
             />
           )}
-          {page === "replay" && <LiveReplayPage />}
+          {page === "replay" && <LiveReplayPage token={session.token} userRole={session.user.role} />}
           {(page === "anomalies" || page === "optimization" || page === "industrial") && (
             <InsightsPage
               token={session.token}

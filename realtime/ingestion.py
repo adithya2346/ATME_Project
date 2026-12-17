@@ -53,19 +53,23 @@ def ingest_readings_payload(
     config: RealtimeConfig,
     *,
     mode: str = "live",
+    allow_replay: bool = False,
     now_fn: Callable[[], datetime] | None = None,
     future_tolerance_seconds: int = DEFAULT_FUTURE_TOLERANCE_SECONDS,
 ) -> dict[str, object]:
     """Validate and atomically ingest a batch of hourly readings.
 
     All rows are validated in memory before any write occurs so invalid batches
-    never leave partially committed state. Server assigns `received_at_utc` and
-    `available_at_utc` so clients cannot backdate data availability.
+    never leave partially committed state. In live mode, server assigns `received_at_utc`
+    and `available_at_utc` so clients cannot backdate availability. ReplayController may
+    call with `mode='replay', allow_replay=True` so historical replay rows still pass full validation.
     """
-    if mode != "live":
+    if mode != "live" and not (allow_replay and mode == "replay"):
         raise IngestionError(f"Public ingestion supports mode='live' only (got '{mode}').")
-    if not config.enable_live_ingestion:
+    if mode == "live" and not config.enable_live_ingestion:
         raise IngestionError("Live ingestion is disabled by configuration.", status_code=503)
+    if mode == "replay" and not config.enable_replay:
+        raise IngestionError("Simulation replay is disabled by configuration.", status_code=503)
     if not raw_readings:
         raise IngestionError("Request must include at least one reading.")
     if len(raw_readings) > config.max_batch_size:
@@ -136,15 +140,17 @@ def ingest_readings_payload(
         if source.lower() in {"synthetic", "test", "simulated"} and "test" not in quality_flag.lower():
             warnings.append(f"Row {idx}: test/synthetic source '{source}' accepted and explicitly labelled.")
 
+        raw_avail = row.get("available_at_utc") if (allow_replay and mode == "replay") else None
+        avail_str = str(raw_avail) if isinstance(raw_avail, str) and raw_avail.strip() else received_str
         write_items.append(
             ReadingWriteItem(
                 building_id=building_id,
-                mode="live",
+                mode=mode,
                 timestamp_utc=format_utc(ts_utc),
                 kwh=kwh,
                 temp_c=temp_c,
-                received_at_utc=received_str,
-                available_at_utc=received_str,
+                received_at_utc=avail_str,
+                available_at_utc=avail_str,
                 source=source,
                 quality_flag=quality_flag,
             )
@@ -155,7 +161,7 @@ def ingest_readings_payload(
 
     counts = storage.ingest_readings(write_items)
     return {
-        "mode": "live",
+        "mode": mode,
         "received": len(write_items),
         "inserted": counts["inserted"],
         "updated": counts["updated"],

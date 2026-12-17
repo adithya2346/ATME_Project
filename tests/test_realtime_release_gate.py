@@ -223,9 +223,9 @@ def test_comprehensive_security_and_git_hygiene_matrix(monkeypatch: pytest.Monke
         )
         assert big_resp.status_code == 413
 
-        # SQL injection and cross-mode boundary checks
-        assert client.get("/readings/latest?building_id=' OR 1=1;--").status_code == 400
-        assert client.get("/readings/latest?building_id=Hog_education_Casandra&mode=historical").status_code == 422
+        # SQL injection and cross-mode boundary checks (authenticated)
+        assert client.get("/readings/latest?building_id=' OR 1=1;--", headers=auth_headers).status_code == 400
+        assert client.get("/readings/latest?building_id=Hog_education_Casandra&mode=historical", headers=auth_headers).status_code == 422
 
     # 3. Verify tracked files never include .env or runtime sqlite databases
     tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()

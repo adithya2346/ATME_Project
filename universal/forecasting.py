@@ -479,11 +479,13 @@ class UniversalForecaster:
         xgb_path: Path = UNIVERSAL_XGB_PATH,
         xgb_residual_path: Path = UNIVERSAL_XGB_RESIDUAL_PATH,
         coldstart_path: Path = COLDSTART_MODEL_PATH,
+        enable_xgb_residual: bool = False,
     ) -> None:
         self.model_path = model_path
         self.xgb_path = xgb_path
         self.xgb_residual_path = xgb_residual_path
         self.coldstart_path = coldstart_path
+        self.enable_xgb_residual = bool(enable_xgb_residual)
         self._booster: lgb.Booster | None = None
         self._xgb_model: Any | None = None
         self._xgb_residual_model: Any | None = None
@@ -509,6 +511,9 @@ class UniversalForecaster:
         return self._xgb_model
 
     def _get_xgb_residual_model(self) -> Any | None:
+        # Residual booster was fitted to in-sample residuals and test-promoted; disabled by default in serving.
+        if not self.enable_xgb_residual:
+            return None
         if self._xgb_residual_model is None and self.xgb_residual_path.exists():
             import xgboost as xgb
 
@@ -562,16 +567,23 @@ class UniversalForecaster:
                 "temp_c": np.nan,
             }
         )
-        if self.coldstart_path.exists():
-            booster = self._get_coldstart_booster()
-            raw_log = booster.predict(feat_df[list(COLDSTART_FEATURE_COLUMNS)])
-            preds = np.maximum(0.0, np.expm1(raw_log))
-            method = "cold_start_lag_free_prior"
-        elif recent_median_kwh is not None and math.isfinite(recent_median_kwh):
-            preds = np.full(len(targets), max(0.0, float(recent_median_kwh)), dtype=float)
-            method = "cold_start_median_limited_history"
+        # Cold-start LightGBM prior scored WAPE 87.55 (with area+temp) / 95.92 (without)
+        # vs 80.37 for the domain median baseline, so always serve the median baseline
+        # for <24h limited-history regimes and mark low confidence.
+        domain_fallback_medians = {
+            "Education": 75.0,
+            "Commercial": 55.0,
+            "Industrial": 120.0,
+            "Residential": 1.5,
+            "Mixed-use": 50.0,
+            "Unknown": 25.0,
+        }
+        if recent_median_kwh is not None and math.isfinite(recent_median_kwh):
+            chosen_med = max(0.0, float(recent_median_kwh))
         else:
-            raise FileNotFoundError("Cold-start model unavailable and no limited-history median supplied.")
+            chosen_med = domain_fallback_medians.get(building_category, 25.0)
+        preds = np.full(len(targets), chosen_med, dtype=float)
+        method = "domain_median_baseline"
 
         return pd.DataFrame(
             {

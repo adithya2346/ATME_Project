@@ -5,10 +5,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-energix}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-energix_dev_change_me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_local_postgres_only_change_me}
       POSTGRES_DB: ${POSTGRES_DB:-energix}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - energix_pgdata:/var/lib/postgresql/data
     healthcheck:
