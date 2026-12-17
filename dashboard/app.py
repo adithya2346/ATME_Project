@@ -134,8 +134,8 @@ def render_header(buildings_result: da.BuildingsResult, metrics_result: da.Metri
     source_tone = {
         da.DATA_SOURCE_REAL: "real",
         da.DATA_SOURCE_OFFLINE: "offline",
-        da.DATA_SOURCE_SAMPLE: "sample",
-    }.get(buildings_result.data_source, "neutral")
+        da.DATA_SOURCE_UNAVAILABLE: "unverified",
+    }.get(buildings_result.data_source, "unverified")
 
     training_status = (metrics_result.training_status or da.DATA_SOURCE_UNKNOWN).upper()
     if metrics_result.verified:
@@ -418,8 +418,14 @@ def main() -> None:
 
     render_header(buildings_result, metrics_result)
 
-    if buildings_result.data_source == da.DATA_SOURCE_SAMPLE or forecast_result.data_source == da.DATA_SOURCE_SAMPLE:
-        st.warning("SAMPLE DATA in use — values are illustrative only and not real measurements.")
+    if (
+        buildings_result.data_source == da.DATA_SOURCE_UNAVAILABLE
+        or forecast_result.data_source == da.DATA_SOURCE_UNAVAILABLE
+    ):
+        st.error(
+            "DATA UNAVAILABLE — Backend and verified local dataset artifacts are missing. "
+            "Start FastAPI (`python -m uvicorn api.main:app --port 8000`) or regenerate verified outputs with `python -m model.run`."
+        )
     elif buildings_result.data_source == da.DATA_SOURCE_OFFLINE or forecast_result.data_source == da.DATA_SOURCE_OFFLINE:
         st.info("Backend unavailable — showing verified local dataset artifacts in OFFLINE mode.")
 

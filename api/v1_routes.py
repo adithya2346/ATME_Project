@@ -1,0 +1,1241 @@
+"""Phase A10/A11 — Secure multi-organization FastAPI /api/v1 routers backed by PostgreSQL."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import secrets
+import threading
+import uuid
+from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from db.models import (
+    AnomalyEvent,
+    ApiKeyRecord,
+    AuditEvent,
+    BackgroundJob,
+    Building,
+    DatasetRecord,
+    EnergyReading,
+    ForecastPoint,
+    ForecastRun,
+    Meter,
+    ModelRegistryEntry,
+    Organization,
+    OrganizationMember,
+    TariffSetting,
+    User,
+)
+from db.repository import (
+    bootstrap_registry_to_postgres,
+    create_access_token,
+    decode_access_token,
+    hash_api_key,
+    hash_password,
+    ingest_readings_pg,
+    promote_model_version,
+    verify_password,
+)
+from db.session import build_engine, check_postgres_ready, get_database_url, init_schema_direct
+from realtime.config import load_config
+from realtime.security import sanitize_identifier
+from realtime.time_utils import TimestampValidationError, format_local, format_utc, parse_live_timestamp, resolve_timezone, validate_origin_and_build_targets
+from universal.anomaly import detect_anomalies
+from universal.classification import CATEGORIES, CLASSIFIER_PATH, classify_building_load
+from universal.forecasting import UNIVERSAL_FEATURE_COLUMNS, UniversalForecaster, compute_universal_features_for_building
+from universal.industrial import compute_industrial_facility_analytics
+from universal.optimization import TariffConfig, generate_domain_recommendations
+from universal.personalization import PERSONALIZED_DIR, assess_building_eligibility, personalize_and_evaluate_building
+from universal.preprocessing import normalize_power_to_energy
+from universal.provenance import resolve_server_provenance_class
+
+v1_router = APIRouter(prefix="/api/v1", tags=["v1-universal"])
+
+_PG_LOCK = threading.Lock()
+_PG_ENGINES: dict[str, Any] = {}
+_PG_FACTORIES: dict[str, sessionmaker[Session]] = {}
+_PG_BOOTSTRAPPED: set[str] = set()
+_UNIVERSAL_FORECASTER = UniversalForecaster()
+
+
+def get_pg_session() -> Iterator[Session]:
+    """Dependency providing a PostgreSQL session or explicit 503 if PostgreSQL is unreachable."""
+    url = get_database_url()
+    with _PG_LOCK:
+        eng = _PG_ENGINES.get(url)
+        if eng is None:
+            eng = build_engine(url)
+            _PG_ENGINES[url] = eng
+            _PG_FACTORIES[url] = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
+        factory = _PG_FACTORIES[url]
+
+    ok, err = check_postgres_ready(eng)
+    if not ok:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=err or "PostgreSQL database is unavailable. Start PostgreSQL or check ENERGIX_DATABASE_URL.",
+        )
+
+    if url not in _PG_BOOTSTRAPPED:
+        with _PG_LOCK:
+            if url not in _PG_BOOTSTRAPPED:
+                init_schema_direct(eng)
+                s_boot = factory()
+                try:
+                    bootstrap_registry_to_postgres(s_boot)
+                    s_boot.commit()
+                finally:
+                    s_boot.close()
+                _PG_BOOTSTRAPPED.add(url)
+
+    session = factory()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+class AuthContext(BaseModel):
+    actor_id: str
+    org_id: str
+    role: str
+    credential_type: str  # jwt | org_api_key | server_api_key
+
+
+def require_auth(
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    session: Session = Depends(get_pg_session),
+) -> AuthContext:
+    """Authenticate caller via JWT Bearer token, PostgreSQL org-scoped API key, or server API key."""
+    if authorization and authorization.strip().lower().startswith("bearer "):
+        token = authorization.strip()[7:].strip()
+        try:
+            claims = decode_access_token(token)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Invalid or expired Bearer token: {exc}",
+            ) from exc
+        return AuthContext(
+            actor_id=str(claims["sub"]),
+            org_id=str(claims["org_id"]),
+            role=str(claims.get("role", "member")),
+            credential_type="jwt",
+        )
+
+    if x_api_key and x_api_key.strip():
+        raw_k = x_api_key.strip()
+        # Check PostgreSQL org-scoped API keys first
+        k_hash = hash_api_key(raw_k)
+        key_rec = session.scalar(
+            select(ApiKeyRecord).where(ApiKeyRecord.key_hash == k_hash, ApiKeyRecord.is_active.is_(True))
+        )
+        if key_rec is not None:
+            return AuthContext(
+                actor_id=key_rec.id,
+                org_id=key_rec.organization_id,
+                role="operator",
+                credential_type="org_api_key",
+            )
+        # Check configured server ENERGIX_API_KEY mapped explicitly to org_default
+        rt_cfg = load_config()
+        if rt_cfg.api_key and raw_k == rt_cfg.api_key:
+            return AuthContext(
+                actor_id="server_admin_key",
+                org_id="org_default",
+                role="admin",
+                credential_type="server_api_key",
+            )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid X-API-Key.")
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required: supply Bearer JWT token or X-API-Key.",
+    )
+
+
+def _get_org_building(session: Session, building_id: str, ctx: AuthContext) -> Building:
+    try:
+        clean_id = sanitize_identifier(building_id, "building_id")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    bld = session.get(Building, clean_id)
+    if bld is None:
+        raise HTTPException(status_code=404, detail=f"Building '{clean_id}' not found.")
+    if bld.organization_id != ctx.org_id:
+        session.add(
+            AuditEvent(
+                organization_id=ctx.org_id,
+                actor_id=ctx.actor_id,
+                action="cross_org_building_access",
+                resource=clean_id,
+                outcome="denied_403",
+            )
+        )
+        raise HTTPException(status_code=403, detail="Forbidden: building belongs to a different organization.")
+    return bld
+
+
+# ------------------------------------------------------------------
+# Schemas
+# ------------------------------------------------------------------
+class RegisterUserRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+    full_name: str = Field(..., min_length=2, max_length=128)
+    organization_name: str = Field(..., min_length=2, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class CreateBuildingRequest(BaseModel):
+    building_id: str = Field(..., min_length=2, max_length=64)
+    display_name: str = Field(..., min_length=2, max_length=128)
+    building_category: str = Field("Unknown")
+    building_subcategory: str | None = None
+    timezone: str = Field("UTC")
+    floor_area_m2: float | None = Field(None, gt=0.0)
+
+
+class CreateMeterRequest(BaseModel):
+    meter_id: str = Field(..., min_length=2, max_length=64)
+    building_id: str = Field(..., min_length=2, max_length=64)
+    meter_name: str = Field(..., min_length=2, max_length=128)
+    sampling_interval_seconds: int = Field(3600, ge=1, le=86400)
+    unit: str = Field("kwh")
+    ingestion_method: str = Field("api_json")
+
+
+class V1ReadingItem(BaseModel):
+    timestamp: str
+    value: float = Field(..., ge=0.0, le=1_000_000.0)
+    unit: str = Field("kwh")
+    interval_duration_seconds: int = Field(3600, ge=1, le=86400)
+    temperature_c: float | None = Field(None, ge=-60.0, le=65.0)
+    quality_flag: str = Field("ok")
+
+
+class V1IngestRequest(BaseModel):
+    building_id: str
+    meter_id: str | None = None
+    readings: list[V1ReadingItem] = Field(..., min_length=1, max_length=5000)
+    source: str = Field("api_json", min_length=1, max_length=64)
+    is_test_data: bool = False
+
+
+class V1ForecastRequest(BaseModel):
+    building_id: str
+    origin_utc: str | None = None
+    mode: str = Field("live")
+
+
+class TariffUpdateRequest(BaseModel):
+    building_id: str | None = None
+    tariff_type: str = Field("flat")
+    currency: str = Field("INR")
+    flat_rate_per_kwh: float = Field(8.0, ge=0.0)
+    peak_rate_per_kwh: float | None = Field(None, ge=0.0)
+    offpeak_rate_per_kwh: float | None = Field(None, ge=0.0)
+    carbon_factor_kg_per_kwh: float = Field(0.71, ge=0.0)
+    assumption_source: str = Field("User-configured tariff schedule")
+
+
+# ------------------------------------------------------------------
+# Auth & Organizations
+# ------------------------------------------------------------------
+@v1_router.get("/health/db")
+def v1_health_db(session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    count_b = session.scalar(select(func.count()).select_from(Building)) or 0
+    count_r = session.scalar(select(func.count()).select_from(EnergyReading)) or 0
+    return {"database": "postgresql", "status": "ok", "buildings": int(count_b), "readings": int(count_r)}
+
+
+@v1_router.post("/auth/register")
+def v1_register(body: RegisterUserRequest, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    email_norm = body.email.strip().lower()
+    if session.scalar(select(User).where(User.email == email_norm)) is not None:
+        raise HTTPException(status_code=409, detail="Email is already registered.")
+    user_id = f"usr_{uuid.uuid4().hex[:12]}"
+    org_id = f"org_{uuid.uuid4().hex[:12]}"
+    slug = f"{org_id}_{''.join(c for c in body.organization_name.lower() if c.isalnum())[:20]}"
+
+    session.add(Organization(id=org_id, name=body.organization_name.strip(), slug=slug))
+    session.add(
+        User(
+            id=user_id,
+            email=email_norm,
+            password_hash=hash_password(body.password),
+            full_name=body.full_name.strip(),
+        )
+    )
+    session.flush()
+    session.add(OrganizationMember(organization_id=org_id, user_id=user_id, role="owner"))
+    session.add(
+        TariffSetting(
+            id=f"tariff_{org_id}",
+            organization_id=org_id,
+            tariff_type="flat",
+            currency="INR",
+            flat_rate_per_kwh=8.0,
+            carbon_factor_kg_per_kwh=0.71,
+            assumption_source="Default illustrative organization tariff (configurable)",
+        )
+    )
+    token = create_access_token(user_id=user_id, email=email_norm, org_id=org_id, role="owner")
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": user_id, "email": email_norm, "full_name": body.full_name.strip(), "org_id": org_id, "role": "owner"},
+    }
+
+
+@v1_router.post("/auth/login")
+def v1_login(body: LoginRequest, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    email_norm = body.email.strip().lower()
+    user = session.scalar(select(User).where(User.email == email_norm, User.is_active.is_(True)))
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    mem = session.scalar(select(OrganizationMember).where(OrganizationMember.user_id == user.id))
+    if mem is None:
+        raise HTTPException(status_code=403, detail="User is not assigned to an organization.")
+    token = create_access_token(user_id=user.id, email=user.email, org_id=mem.organization_id, role=mem.role)
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": user.id, "email": user.email, "full_name": user.full_name, "org_id": mem.organization_id, "role": mem.role},
+    }
+
+
+@v1_router.get("/auth/me")
+def v1_me(ctx: AuthContext = Depends(require_auth)) -> AuthContext:
+    return ctx
+
+
+@v1_router.post("/auth/api-keys")
+def v1_create_api_key(
+    name: str = Body(..., embed=True),
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    if ctx.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Only organization owners/admins can create API keys.")
+    raw_secret = f"exai_{secrets.token_urlsafe(24)}"
+    rec = ApiKeyRecord(
+        id=f"key_{uuid.uuid4().hex[:12]}",
+        organization_id=ctx.org_id,
+        name=name.strip()[:64],
+        key_prefix=raw_secret[:10],
+        key_hash=hash_api_key(raw_secret),
+    )
+    session.add(rec)
+    return {
+        "id": rec.id,
+        "name": rec.name,
+        "key_prefix": rec.key_prefix,
+        "api_key": raw_secret,
+        "warning": "Store this key securely now; it cannot be displayed again.",
+    }
+
+
+# ------------------------------------------------------------------
+# Buildings & Meters
+# ------------------------------------------------------------------
+@v1_router.get("/buildings")
+def v1_list_buildings(
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    blds = session.scalars(
+        select(Building).where(Building.organization_id == ctx.org_id).order_by(Building.building_id)
+    ).all()
+    items = []
+    for b in blds:
+        cnt = int(
+            session.scalar(
+                select(func.count()).select_from(EnergyReading).where(
+                    EnergyReading.building_id == b.building_id, EnergyReading.is_latest.is_(True)
+                )
+            )
+            or 0
+        )
+        items.append(
+            {
+                "building_id": b.building_id,
+                "organization_id": b.organization_id,
+                "display_name": b.display_name,
+                "building_category": b.building_category,
+                "building_subcategory": b.building_subcategory,
+                "timezone": b.timezone,
+                "floor_area_m2": b.floor_area_m2,
+                "model_applicable": b.model_applicable,
+                "forecasting_level": b.forecasting_level,
+                "history_hours": cnt,
+            }
+        )
+    return {"organization_id": ctx.org_id, "buildings": items}
+
+
+@v1_router.post("/buildings")
+def v1_register_building(
+    body: CreateBuildingRequest,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    try:
+        bid = sanitize_identifier(body.building_id, "building_id")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if session.get(Building, bid) is not None:
+        raise HTTPException(status_code=409, detail=f"Building '{bid}' is already registered.")
+    cat = body.building_category.strip()
+    if cat not in (*CATEGORIES, "Mixed-use", "Unknown"):
+        raise HTTPException(status_code=400, detail=f"Unsupported category '{cat}'.")
+    try:
+        resolve_timezone(body.timezone, mode="live")
+    except TimestampValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    bld = Building(
+        building_id=bid,
+        organization_id=ctx.org_id,
+        display_name=body.display_name.strip(),
+        building_category=cat,
+        building_subcategory=body.building_subcategory,
+        timezone=body.timezone.strip(),
+        floor_area_m2=body.floor_area_m2,
+        model_applicable=True,  # Eligible once >= 24h/192h readings arrive via UniversalForecaster
+        forecasting_level=0,
+        enabled=True,
+    )
+    session.add(bld)
+    session.add(
+        AuditEvent(
+            organization_id=ctx.org_id,
+            actor_id=ctx.actor_id,
+            action="register_building",
+            resource=bid,
+            outcome="success",
+        )
+    )
+    return {"building_id": bid, "organization_id": ctx.org_id, "building_category": cat, "status": "AWAITING_DATA"}
+
+
+@v1_router.get("/buildings/{building_id}")
+def v1_get_building(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    readings = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.asc())
+    ).all()
+    hist_df = pd.DataFrame(
+        [{"timestamp_utc": format_utc(r.timestamp_utc), "energy_kwh": r.energy_kwh} for r in readings]
+    )
+    elig = assess_building_eligibility(bld.building_id, hist_df)
+    return {
+        "building_id": bld.building_id,
+        "display_name": bld.display_name,
+        "organization_id": bld.organization_id,
+        "building_category": bld.building_category,
+        "timezone": bld.timezone,
+        "floor_area_m2": bld.floor_area_m2,
+        "eligibility": elig.__dict__,
+    }
+
+
+@v1_router.post("/buildings/{building_id}/classify")
+def v1_classify_building(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    if not CLASSIFIER_PATH.exists():
+        raise HTTPException(status_code=503, detail="Building classifier artifact missing.")
+    readings = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.asc())
+    ).all()
+    if len(readings) < 168:
+        return {
+            "building_id": bld.building_id,
+            "predicted_category": "UNKNOWN",
+            "requires_confirmation": True,
+            "reason": f"At least 168 hours required for profile classification (have {len(readings)}h).",
+        }
+    df = pd.DataFrame([{"timestamp_utc": format_utc(r.timestamp_utc), "energy_kwh": r.energy_kwh} for r in readings])
+    return {"building_id": bld.building_id, **classify_building_load(df)}
+
+
+@v1_router.post("/meters")
+def v1_register_meter(
+    body: CreateMeterRequest,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, body.building_id, ctx)
+    mid = sanitize_identifier(body.meter_id, "meter_id")
+    if session.get(Meter, mid) is not None:
+        raise HTTPException(status_code=409, detail=f"Meter '{mid}' already registered.")
+    m = Meter(
+        meter_id=mid,
+        building_id=bld.building_id,
+        organization_id=ctx.org_id,
+        meter_name=body.meter_name.strip(),
+        sampling_interval_seconds=body.sampling_interval_seconds,
+        unit=body.unit.lower(),
+        ingestion_method=body.ingestion_method.strip(),
+    )
+    session.add(m)
+    return {"meter_id": mid, "building_id": bld.building_id, "sampling_interval_seconds": m.sampling_interval_seconds, "unit": m.unit}
+
+
+@v1_router.get("/meters")
+def v1_list_meters(
+    building_id: str | None = None,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    stmt = select(Meter).where(Meter.organization_id == ctx.org_id)
+    if building_id:
+        bld = _get_org_building(session, building_id, ctx)
+        stmt = stmt.where(Meter.building_id == bld.building_id)
+    rows = session.scalars(stmt.order_by(Meter.meter_id)).all()
+    return {
+        "meters": [
+            {
+                "meter_id": r.meter_id,
+                "building_id": r.building_id,
+                "meter_name": r.meter_name,
+                "sampling_interval_seconds": r.sampling_interval_seconds,
+                "unit": r.unit,
+                "ingestion_method": r.ingestion_method,
+            }
+            for r in rows
+        ]
+    }
+
+
+# ------------------------------------------------------------------
+# Readings Ingestion & Inspection (PostgreSQL)
+# ------------------------------------------------------------------
+@v1_router.post("/readings")
+def v1_ingest_readings(
+    body: V1IngestRequest,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, body.building_id, ctx)
+    norm_rows: list[dict[str, Any]] = []
+    for idx, item in enumerate(body.readings):
+        try:
+            ts_utc = parse_live_timestamp(item.timestamp, bld.timezone)
+        except TimestampValidationError as exc:
+            raise HTTPException(status_code=400, detail=f"Row {idx}: {exc}") from exc
+        kwh_s, kw_s = normalize_power_to_energy(
+            pd.Series([item.value]),
+            unit=item.unit,
+            interval_duration_seconds=item.interval_duration_seconds,
+        )
+        if pd.isna(kwh_s.iloc[0]):
+            raise HTTPException(status_code=400, detail=f"Row {idx}: invalid energy/power value.")
+        norm_rows.append(
+            {
+                "timestamp_utc": ts_utc,
+                "interval_duration_seconds": item.interval_duration_seconds,
+                "energy_kwh": float(kwh_s.iloc[0]),
+                "average_power_kw": float(kw_s.iloc[0]),
+                "temperature_c": item.temperature_c,
+                "quality_flag": "test_data" if body.is_test_data else item.quality_flag,
+            }
+        )
+
+    prov_class = resolve_server_provenance_class(
+        mode="live",
+        credential_type=ctx.credential_type,
+        explicit_test_flag=body.is_test_data or ("test" in body.source.lower()),
+    )
+    res = ingest_readings_pg(
+        session,
+        building_id=bld.building_id,
+        mode="live",
+        rows=norm_rows,
+        source=body.source,
+        provenance_class=prov_class,
+        meter_id=body.meter_id,
+    )
+    # Refresh eligibility level cleanly
+    total_cnt = int(
+        session.scalar(
+            select(func.count()).select_from(EnergyReading).where(
+                EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True)
+            )
+        )
+        or 0
+    )
+    bld.forecasting_level = 3 if total_cnt >= 720 else (2 if total_cnt >= 192 else (1 if total_cnt >= 24 else 0))
+    return {"building_id": bld.building_id, "provenance_class": prov_class, **res, "total_hours": total_cnt}
+
+
+@v1_router.post("/readings/csv")
+async def v1_ingest_csv(
+    request: Request,
+    building_id: str = Query(...),
+    is_test_data: bool = Query(False),
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    raw_bytes = await request.body()
+    if len(raw_bytes) > 5_242_880:
+        raise HTTPException(status_code=413, detail="CSV body exceeds 5 MB limit.")
+    try:
+        text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail=f"CSV must be valid UTF-8: {exc}") from exc
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or "timestamp" not in reader.fieldnames or not (
+        {"energy_kwh", "kwh"} & set(reader.fieldnames)
+    ):
+        raise HTTPException(status_code=400, detail="CSV must contain columns: timestamp, and kwh or energy_kwh.")
+
+    val_col = "energy_kwh" if "energy_kwh" in reader.fieldnames else "kwh"
+    items: list[dict[str, Any]] = []
+    for idx, row in enumerate(reader):
+        if len(items) >= 5000:
+            raise HTTPException(status_code=413, detail="CSV exceeds 5,000 rows per upload.")
+        ts_raw = (row.get("timestamp") or "").strip()
+        if not ts_raw:
+            continue
+        try:
+            ts_utc = parse_live_timestamp(ts_raw, bld.timezone)
+            val = float(row[val_col])
+            temp = float(row["temperature_c"]) if row.get("temperature_c") else None
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"CSV row {idx + 1}: {exc}") from exc
+        if val < 0.0:
+            raise HTTPException(status_code=400, detail=f"CSV row {idx + 1}: energy_kwh cannot be negative.")
+        items.append({"timestamp_utc": ts_utc, "energy_kwh": val, "temperature_c": temp, "quality_flag": "test_data" if is_test_data else "ok"})
+
+    prov_class = resolve_server_provenance_class(mode="live", explicit_test_flag=is_test_data)
+    res = ingest_readings_pg(
+        session,
+        building_id=bld.building_id,
+        mode="live",
+        rows=items,
+        source="csv_import",
+        provenance_class=prov_class,
+    )
+    return {"building_id": bld.building_id, "provenance_class": prov_class, **res}
+
+
+@v1_router.get("/readings/{building_id}")
+def v1_get_readings(
+    building_id: str,
+    limit: int = Query(168, ge=1, le=2000),
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    rows = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.desc())
+        .limit(limit)
+    ).all()
+    rows = list(reversed(rows))
+    return {
+        "building_id": bld.building_id,
+        "timezone": bld.timezone,
+        "count": len(rows),
+        "readings": [
+            {
+                "timestamp_utc": format_utc(r.timestamp_utc),
+                "energy_kwh": r.energy_kwh,
+                "average_power_kw": r.average_power_kw,
+                "temperature_c": r.temperature_c,
+                "source": r.source,
+                "provenance_class": r.provenance_class,
+                "quality_flag": r.quality_flag,
+                "revision": r.revision,
+            }
+            for r in rows
+        ],
+    }
+
+
+# ------------------------------------------------------------------
+# Forecasting, Personalization & Industrial Analytics
+# ------------------------------------------------------------------
+@v1_router.post("/forecast/generate")
+def v1_generate_forecast(
+    body: V1ForecastRequest,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, body.building_id, ctx)
+    rows = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.asc())
+    ).all()
+    if not rows:
+        raise HTTPException(status_code=409, detail="AWAITING DATA: No historical readings ingested for this building.")
+
+    hist_df = pd.DataFrame(
+        [
+            {
+                "building_id": bld.building_id,
+                "timestamp_utc": format_utc(r.timestamp_utc),
+                "timezone": bld.timezone,
+                "energy_kwh": r.energy_kwh,
+                "temperature_c": r.temperature_c,
+            }
+            for r in rows
+        ]
+    )
+    elig = assess_building_eligibility(bld.building_id, hist_df)
+    if elig.level == 0:
+        raise HTTPException(status_code=409, detail=elig.message)
+
+    last_obs_utc = rows[-1].timestamp_utc.astimezone(timezone.utc)
+    if body.origin_utc:
+        origin_dt = datetime.fromisoformat(body.origin_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
+    else:
+        origin_dt = last_obs_utc
+    target_dts = [origin_dt + timedelta(hours=h) for h in range(1, 25)]
+    target_strs = [format_utc(dt) for dt in target_dts]
+    tz = resolve_timezone(bld.timezone, mode="live")
+
+    # Select personalized model when ACTIVE in registry, otherwise Universal global model (or cold-start fallback if < 24h)
+    safe_bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in bld.building_id)
+    reg_file = PERSONALIZED_DIR / f"{safe_bid}_registry.json"
+    model_used = "universal_lgbm_scale_norm_v1"
+    preds_df: pd.DataFrame
+
+    if len(hist_df) < 24:
+        med = float(hist_df["energy_kwh"].median())
+        preds_df = pd.DataFrame(
+            {
+                "timestamp_utc": target_strs,
+                "predicted_kwh": [max(0.0, med)] * 24,
+                "method": ["cold_start_median_limited_history"] * 24,
+                "baseline_week_kwh": [None] * 24,
+            }
+        )
+        model_used = "cold_start_limited_history"
+    elif reg_file.exists() and (json.loads(reg_file.read_text(encoding="utf-8")).get("promoted") is True):
+        reg_meta = json.loads(reg_file.read_text(encoding="utf-8"))
+        local_model_path = Path(reg_meta["active_model_path"])
+        preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
+            hist_df,
+            target_timestamps_utc=target_strs,
+            building_category=bld.building_category,
+            floor_area_m2=bld.floor_area_m2,
+            timezone_name=bld.timezone,
+        )
+        if local_model_path.exists():
+            local_booster = lgb.Booster(model_str=local_model_path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+            future_rows = pd.DataFrame(
+                {
+                    "building_id": bld.building_id,
+                    "timestamp_utc": target_strs,
+                    "timezone": bld.timezone,
+                    "energy_kwh": np.nan,
+                    "temperature_c": np.nan,
+                }
+            )
+            combined = pd.concat([hist_df.tail(600), future_rows], ignore_index=True)
+            feats = compute_universal_features_for_building(
+                combined, building_category=bld.building_category, floor_area_m2=bld.floor_area_m2
+            )
+            tf = feats[feats["timestamp_utc"].isin(set(target_strs))].reset_index(drop=True)
+            w_loc = float(reg_meta.get("blend_weight_local", 1.0))
+            loc_pred = np.maximum(0.0, local_booster.predict(tf[list(UNIVERSAL_FEATURE_COLUMNS)]) * tf["scale_kwh"].to_numpy(float))
+            preds_df["predicted_kwh"] = w_loc * loc_pred + (1.0 - w_loc) * preds_df["predicted_kwh"].to_numpy(float)
+            preds_df["method"] = reg_meta["strategy"]
+            model_used = f"{bld.building_id}_personalized"
+    else:
+        preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
+            hist_df,
+            target_timestamps_utc=target_strs,
+            building_category=bld.building_category,
+            floor_area_m2=bld.floor_area_m2,
+            timezone_name=bld.timezone,
+        )
+
+    existing_ver = session.scalar(
+        select(func.max(ForecastRun.version)).where(
+            ForecastRun.building_id == bld.building_id,
+            ForecastRun.mode == body.mode,
+            ForecastRun.forecast_origin_utc == origin_dt,
+        )
+    )
+    next_ver = int(existing_ver or 0) + 1
+    run_id = uuid.uuid4().hex
+    degraded = len(hist_df) < 192
+    run = ForecastRun(
+        run_id=run_id,
+        building_id=bld.building_id,
+        mode=body.mode,
+        version=next_ver,
+        forecast_origin_utc=origin_dt,
+        forecast_origin_local=format_local(origin_dt, tz),
+        target_date_local=target_dts[0].astimezone(tz).date().isoformat(),
+        generated_at_utc=datetime.now(timezone.utc),
+        data_as_of_utc=rows[-1].available_at_utc,
+        model_artifact=model_used,
+        model_training_cutoff="chronological_universal_v3",
+        input_fingerprint=f"pg_{len(hist_df)}_{format_utc(origin_dt)}",
+        history_hours=len(hist_df),
+        degraded=degraded,
+        status="degraded" if degraded else "completed",
+        trigger="manual",
+        notes=elig.message if degraded else None,
+    )
+    session.add(run)
+    session.flush()
+
+    pts_out = []
+    for dt_utc, row in zip(target_dts, preds_df.itertuples(index=False)):
+        bw = None if (row.baseline_week_kwh is None or pd.isna(row.baseline_week_kwh)) else float(row.baseline_week_kwh)
+        pt = ForecastPoint(
+            run_id=run_id,
+            target_timestamp_utc=dt_utc,
+            target_timestamp_local=format_local(dt_utc, tz),
+            predicted_kwh=float(row.predicted_kwh),
+            method=str(row.method),
+            clipped=False,
+            baseline_kwh=bw,
+        )
+        session.add(pt)
+        pts_out.append(
+            {
+                "timestamp_utc": format_utc(dt_utc),
+                "timestamp_local": pt.target_timestamp_local,
+                "predicted_kwh": round(pt.predicted_kwh, 3),
+                "method": pt.method,
+            }
+        )
+
+    return {
+        "run_id": run_id,
+        "building_id": bld.building_id,
+        "model_id": model_used,
+        "version": next_ver,
+        "eligibility": elig.__dict__,
+        "forecast_origin_utc": format_utc(origin_dt),
+        "degraded": degraded,
+        "points": pts_out,
+    }
+
+
+@v1_router.get("/forecast/{building_id}/latest")
+def v1_latest_forecast(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    run = session.scalar(
+        select(ForecastRun)
+        .where(ForecastRun.building_id == bld.building_id)
+        .order_by(desc(ForecastRun.generated_at_utc), desc(ForecastRun.version))
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"No forecast runs found for '{bld.building_id}'.")
+    pts = session.scalars(
+        select(ForecastPoint).where(ForecastPoint.run_id == run.run_id).order_by(ForecastPoint.target_timestamp_utc.asc())
+    ).all()
+    return {
+        "building_id": bld.building_id,
+        "run_id": run.run_id,
+        "model_id": run.model_artifact,
+        "version": run.version,
+        "forecast_origin_utc": format_utc(run.forecast_origin_utc),
+        "degraded": run.degraded,
+        "status": run.status,
+        "points": [
+            {
+                "timestamp_utc": format_utc(p.target_timestamp_utc),
+                "timestamp_local": p.target_timestamp_local,
+                "predicted_kwh": p.predicted_kwh,
+                "method": p.method,
+            }
+            for p in pts
+        ],
+    }
+
+
+@v1_router.get("/personalization/{building_id}")
+def v1_personalization_status(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    rows = session.scalars(
+        select(EnergyReading).where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+    ).all()
+    hist_df = pd.DataFrame([{"timestamp_utc": format_utc(r.timestamp_utc), "energy_kwh": r.energy_kwh} for r in rows])
+    elig = assess_building_eligibility(bld.building_id, hist_df)
+    safe_bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in bld.building_id)
+    reg_file = PERSONALIZED_DIR / f"{safe_bid}_registry.json"
+    reg = json.loads(reg_file.read_text(encoding="utf-8")) if reg_file.exists() else None
+    return {"building_id": bld.building_id, "eligibility": elig.__dict__, "personalized_registry": reg}
+
+
+def _run_personalization_job(job_id: str, building_id: str, category: str, floor_area: float | None, tz_name: str, rows_data: list[dict[str, Any]], db_url: str) -> None:
+    eng = build_engine(db_url)
+    factory = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
+    s = factory()
+    try:
+        job = s.get(BackgroundJob, job_id)
+        if job:
+            job.status = "running"
+            job.started_at_utc = datetime.now(timezone.utc)
+            s.commit()
+
+        hist_df = pd.DataFrame(rows_data)
+        res = personalize_and_evaluate_building(
+            building_id=building_id,
+            history_df=hist_df,
+            building_category=category,
+            floor_area_m2=floor_area,
+        )
+        bld = s.get(Building, building_id)
+        if bld and res.get("promoted"):
+            bld.forecasting_level = 3
+        if job:
+            job.status = "completed"
+            job.progress_pct = 100.0
+            job.completed_at_utc = datetime.now(timezone.utc)
+            job.result_json = res
+        s.commit()
+    except Exception as exc:
+        s.rollback()
+        job = s.get(BackgroundJob, job_id)
+        if job:
+            job.status = "failed"
+            job.completed_at_utc = datetime.now(timezone.utc)
+            job.failure_reason = str(exc)
+            s.commit()
+    finally:
+        s.close()
+
+
+@v1_router.post("/personalization/{building_id}/train")
+def v1_train_personalized(
+    building_id: str,
+    background_tasks: BackgroundTasks,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    rows = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.asc())
+    ).all()
+    rows_data = [
+        {
+            "building_id": bld.building_id,
+            "timestamp_utc": format_utc(r.timestamp_utc),
+            "timezone": bld.timezone,
+            "energy_kwh": r.energy_kwh,
+            "temperature_c": r.temperature_c,
+        }
+        for r in rows
+    ]
+    job_id = f"job_{uuid.uuid4().hex[:12]}"
+    session.add(
+        BackgroundJob(
+            job_id=job_id,
+            job_type="personalized_training",
+            target_id=bld.building_id,
+            status="queued",
+            progress_pct=0.0,
+        )
+    )
+    session.commit()
+    background_tasks.add_task(
+        _run_personalization_job,
+        job_id,
+        bld.building_id,
+        bld.building_category,
+        bld.floor_area_m2,
+        bld.timezone,
+        rows_data,
+        get_database_url(),
+    )
+    return {"job_id": job_id, "building_id": bld.building_id, "status": "queued"}
+
+
+@v1_router.get("/industrial/{building_id}/analytics")
+def v1_industrial_analytics(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    rows = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.asc())
+    ).all()
+    df = pd.DataFrame(
+        [
+            {
+                "building_id": bld.building_id,
+                "timestamp_utc": format_utc(r.timestamp_utc),
+                "timezone": bld.timezone,
+                "energy_kwh": r.energy_kwh,
+                "average_power_kw": r.average_power_kw,
+            }
+            for r in rows
+        ]
+    )
+    return compute_industrial_facility_analytics(df)
+
+
+@v1_router.get("/anomalies/{building_id}")
+def v1_building_anomalies(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    rows = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.asc())
+    ).all()
+    df = pd.DataFrame([{"timestamp_utc": format_utc(r.timestamp_utc), "energy_kwh": r.energy_kwh} for r in rows])
+    alerts = detect_anomalies(df, building_id=bld.building_id)
+    return {"building_id": bld.building_id, "count": len(alerts), "anomalies": alerts}
+
+
+@v1_router.get("/recommendations/{building_id}")
+def v1_building_recommendations(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    t_rec = session.scalar(
+        select(TariffSetting).where(TariffSetting.building_id == bld.building_id)
+    ) or session.scalar(select(TariffSetting).where(TariffSetting.organization_id == ctx.org_id, TariffSetting.building_id.is_(None)))
+    tariff = (
+        TariffConfig(
+            tariff_type=t_rec.tariff_type,
+            currency=t_rec.currency,
+            flat_rate_per_kwh=t_rec.flat_rate_per_kwh,
+            peak_rate_per_kwh=t_rec.peak_rate_per_kwh,
+            offpeak_rate_per_kwh=t_rec.offpeak_rate_per_kwh,
+            carbon_factor_kg_per_kwh=t_rec.carbon_factor_kg_per_kwh,
+            assumption_source=t_rec.assumption_source,
+        )
+        if t_rec
+        else TariffConfig()
+    )
+    rows = session.scalars(
+        select(EnergyReading)
+        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+        .order_by(EnergyReading.timestamp_utc.asc())
+    ).all()
+    df = pd.DataFrame(
+        [{"timestamp_utc": format_utc(r.timestamp_utc), "timezone": bld.timezone, "energy_kwh": r.energy_kwh} for r in rows]
+    )
+    latest_run = session.scalar(
+        select(ForecastRun).where(ForecastRun.building_id == bld.building_id).order_by(desc(ForecastRun.generated_at_utc))
+    )
+    fc_df = None
+    if latest_run is not None:
+        pts = session.scalars(select(ForecastPoint).where(ForecastPoint.run_id == latest_run.run_id)).all()
+        fc_df = pd.DataFrame([{"timestamp_utc": format_utc(p.target_timestamp_utc), "predicted_kwh": p.predicted_kwh} for p in pts])
+
+    return generate_domain_recommendations(
+        df,
+        building_id=bld.building_id,
+        building_category=bld.building_category,
+        tariff=tariff,
+        forecast_df=fc_df,
+    )
+
+
+@v1_router.get("/tariffs")
+def v1_get_tariffs(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    rows = session.scalars(select(TariffSetting).where(TariffSetting.organization_id == ctx.org_id)).all()
+    return {
+        "tariffs": [
+            {
+                "id": t.id,
+                "building_id": t.building_id,
+                "tariff_type": t.tariff_type,
+                "currency": t.currency,
+                "flat_rate_per_kwh": t.flat_rate_per_kwh,
+                "peak_rate_per_kwh": t.peak_rate_per_kwh,
+                "offpeak_rate_per_kwh": t.offpeak_rate_per_kwh,
+                "carbon_factor_kg_per_kwh": t.carbon_factor_kg_per_kwh,
+                "assumption_source": t.assumption_source,
+            }
+            for t in rows
+        ]
+    }
+
+
+@v1_router.post("/tariffs")
+def v1_upsert_tariff(
+    body: TariffUpdateRequest,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    if body.building_id:
+        _get_org_building(session, body.building_id, ctx)
+        tid = f"tariff_{body.building_id}"
+    else:
+        tid = f"tariff_{ctx.org_id}"
+    cfg = TariffConfig(
+        tariff_type=body.tariff_type,
+        currency=body.currency,
+        flat_rate_per_kwh=body.flat_rate_per_kwh,
+        peak_rate_per_kwh=body.peak_rate_per_kwh,
+        offpeak_rate_per_kwh=body.offpeak_rate_per_kwh,
+        carbon_factor_kg_per_kwh=body.carbon_factor_kg_per_kwh,
+        assumption_source=body.assumption_source,
+    )
+    try:
+        cfg.validate()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    existing = session.get(TariffSetting, tid)
+    if existing is None:
+        existing = TariffSetting(id=tid, organization_id=ctx.org_id, building_id=body.building_id)
+        session.add(existing)
+    existing.tariff_type = cfg.tariff_type
+    existing.currency = cfg.currency
+    existing.flat_rate_per_kwh = cfg.flat_rate_per_kwh
+    existing.peak_rate_per_kwh = cfg.peak_rate_per_kwh
+    existing.offpeak_rate_per_kwh = cfg.offpeak_rate_per_kwh
+    existing.carbon_factor_kg_per_kwh = cfg.carbon_factor_kg_per_kwh
+    existing.assumption_source = cfg.assumption_source
+    return {"id": tid, "status": "saved"}
+
+
+# ------------------------------------------------------------------
+# Datasets, Model Registry & Promotion, Jobs
+# ------------------------------------------------------------------
+@v1_router.get("/datasets")
+def v1_list_datasets(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    rows = session.scalars(select(DatasetRecord).order_by(DatasetRecord.dataset_id)).all()
+    return {
+        "datasets": [
+            {
+                "dataset_id": d.dataset_id,
+                "dataset_name": d.dataset_name,
+                "source_url": d.source_url,
+                "license": d.license,
+                "domain": d.domain,
+                "sampling_frequency": d.sampling_frequency,
+                "energy_unit": d.energy_unit,
+                "checksum_sha256": d.checksum_sha256,
+            }
+            for d in rows
+        ]
+    }
+
+
+@v1_router.get("/models")
+def v1_list_models(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    rows = session.scalars(select(ModelRegistryEntry).order_by(ModelRegistryEntry.model_id)).all()
+    return {
+        "models": [
+            {
+                "model_id": m.model_id,
+                "model_type": m.model_type,
+                "version": m.version,
+                "domain_scope": m.domain_scope,
+                "training_cutoff_utc": m.training_cutoff_utc,
+                "artifact_path": m.artifact_path,
+                "artifact_sha256": m.artifact_sha256,
+                "lifecycle_status": m.lifecycle_status,
+                "metrics_json": m.metrics_json,
+            }
+            for m in rows
+        ]
+    }
+
+
+@v1_router.post("/models/{model_id}/promote")
+def v1_promote_model(
+    model_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    if ctx.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Only owners/admins can promote model versions.")
+    try:
+        res = promote_model_version(session, model_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    session.add(
+        AuditEvent(
+            organization_id=ctx.org_id,
+            actor_id=ctx.actor_id,
+            action="promote_model",
+            resource=model_id,
+            outcome="success",
+        )
+    )
+    return res
+
+
+@v1_router.get("/jobs/{job_id}")
+def v1_get_job(
+    job_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    job = session.get(BackgroundJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Background job '{job_id}' not found.")
+    return {
+        "job_id": job.job_id,
+        "job_type": job.job_type,
+        "target_id": job.target_id,
+        "status": job.status,
+        "progress_pct": job.progress_pct,
+        "started_at_utc": None if job.started_at_utc is None else format_utc(job.started_at_utc),
+        "completed_at_utc": None if job.completed_at_utc is None else format_utc(job.completed_at_utc),
+        "failure_reason": job.failure_reason,
+        "result": job.result_json,
+    }

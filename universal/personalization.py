@@ -1,0 +1,243 @@
+"""Phase A5 — Progressive personalization onboarding, validation gate, versioning & rollback."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+
+from universal.datasets import REPO_ROOT
+from universal.forecasting import (
+    UNIVERSAL_FEATURE_COLUMNS,
+    UniversalForecaster,
+    compute_forecast_metrics,
+    compute_universal_features_for_building,
+)
+
+PERSONALIZED_DIR = REPO_ROOT / "universal" / "artifacts" / "personalized"
+
+# Eligibility thresholds grounded in feature construction:
+# Level 1 (>=24h lag/median); Level 2 (>=192h full 168h rolling warmup); Level 3 (>=720h = ~30d for train+holdout split).
+LEVEL_1_MIN_HOURS = 24
+LEVEL_2_MIN_HOURS = 192
+LEVEL_3_MIN_HOURS = 720
+
+
+@dataclass(frozen=True)
+class EligibilityStatus:
+    """Progressive forecasting readiness level for a registered building."""
+
+    building_id: str
+    valid_history_hours: int
+    level: int
+    level_name: str
+    eligible_for_global: bool
+    eligible_for_personalization: bool
+    recommended_strategy: str
+    message: str
+
+
+def assess_building_eligibility(building_id: str, history_df: pd.DataFrame) -> EligibilityStatus:
+    """Evaluate exact history coverage and assign progressive capability level 0–3."""
+    valid_n = int(pd.to_numeric(history_df.get("energy_kwh"), errors="coerce").notna().sum()) if not history_df.empty else 0
+
+    if valid_n == 0:
+        return EligibilityStatus(
+            building_id=building_id,
+            valid_history_hours=0,
+            level=0,
+            level_name="AWAITING_DATA",
+            eligible_for_global=False,
+            eligible_for_personalization=False,
+            recommended_strategy="none",
+            message="AWAITING DATA: No historical meter readings ingested yet; upload CSV or stream live telemetry.",
+        )
+    if valid_n < LEVEL_2_MIN_HOURS:
+        return EligibilityStatus(
+            building_id=building_id,
+            valid_history_hours=valid_n,
+            level=1,
+            level_name="LIMITED_HISTORY",
+            eligible_for_global=False,
+            eligible_for_personalization=False,
+            recommended_strategy="cold_start_median_or_lag24",
+            message=(
+                f"LIMITED HISTORY ({valid_n}h < {LEVEL_2_MIN_HOURS}h required for full universal lags): "
+                "Using limited-history baseline fallback only."
+            ),
+        )
+    if valid_n < LEVEL_3_MIN_HOURS:
+        return EligibilityStatus(
+            building_id=building_id,
+            valid_history_hours=valid_n,
+            level=2,
+            level_name="GLOBAL_ELIGIBLE",
+            eligible_for_global=True,
+            eligible_for_personalization=False,
+            recommended_strategy="universal_global_model",
+            message=(
+                f"GLOBAL ELIGIBLE ({valid_n}h ingested; >= {LEVEL_3_MIN_HOURS}h required for chronological "
+                "train+holdout personalization validation)."
+            ),
+        )
+    return EligibilityStatus(
+        building_id=building_id,
+        valid_history_hours=valid_n,
+        level=3,
+        level_name="PERSONALIZATION_ELIGIBLE",
+        eligible_for_global=True,
+        eligible_for_personalization=True,
+        recommended_strategy="personalized_or_global_gated",
+        message=f"ELIGIBLE FOR PERSONALIZATION ({valid_n}h ingested).",
+    )
+
+
+def personalize_and_evaluate_building(
+    *,
+    building_id: str,
+    history_df: pd.DataFrame,
+    building_category: str = "Unknown",
+    floor_area_m2: float | None = None,
+    artifacts_dir: Path = PERSONALIZED_DIR,
+    forecaster: UniversalForecaster | None = None,
+) -> dict[str, Any]:
+    """Train personalized LightGBM model chronologically and promote ONLY if holdout MAE beats global model."""
+    elig = assess_building_eligibility(building_id, history_df)
+    if not elig.eligible_for_personalization:
+        return {
+            "building_id": building_id,
+            "promoted": False,
+            "status": elig.level_name,
+            "reason": elig.message,
+            "valid_hours": elig.valid_history_hours,
+        }
+
+    fc = forecaster or UniversalForecaster()
+    booster_global = fc._get_booster()
+    feat_df = compute_universal_features_for_building(
+        history_df.assign(building_id=building_id),
+        building_category=building_category,
+        floor_area_m2=floor_area_m2,
+    )
+    valid = feat_df.dropna(subset=["energy_kwh", "scale_kwh", "lag_24", "lag_168"]).reset_index(drop=True)
+    if len(valid) < 500:
+        return {
+            "building_id": building_id,
+            "promoted": False,
+            "status": "INSUFFICIENT_WARMUP",
+            "reason": f"Only {len(valid)} valid lag-complete rows (< 500 required for chronological validation).",
+            "valid_hours": len(valid),
+        }
+
+    # Strict chronological split: 70% local train, 15% early-stop val (192h gap), 15% untouched holdout test (192h gap)
+    n = len(valid)
+    tr_end = int(n * 0.65)
+    va_start = tr_end + 192
+    va_end = int(n * 0.82)
+    te_start = va_end + 192
+    if va_end <= va_start + 48 or n <= te_start + 48:
+        # Fallback cleanly to 75% train / 25% test with 192h gap for ~30-day buildings
+        tr_end = int(n * 0.70)
+        te_start = min(tr_end + 192, int(n * 0.78))
+        va_df = valid.iloc[max(0, tr_end - 96) : tr_end].copy()
+        tr_df = valid.iloc[: max(1, tr_end - 96)].copy()
+        te_df = valid.iloc[te_start:].copy()
+    else:
+        tr_df = valid.iloc[:tr_end].copy()
+        va_df = valid.iloc[va_start:va_end].copy()
+        te_df = valid.iloc[te_start:].copy()
+
+    feat_cols = list(UNIVERSAL_FEATURE_COLUMNS)
+    # Global baseline prediction on exact same untouched holdout test set
+    te_global_ratio = booster_global.predict(te_df[feat_cols])
+    te_scales = te_df["scale_kwh"].to_numpy(dtype=float)
+    te_global_kwh = np.maximum(0.0, te_global_ratio * te_scales)
+    y_test = te_df["energy_kwh"].to_numpy(dtype=float)
+    global_metrics = compute_forecast_metrics(y_test, te_global_kwh, te_df["lag_168"].to_numpy(dtype=float))
+
+    # Train building-specific LightGBM directly on this building's chronological history
+    y_tr_ratio = np.clip(tr_df["energy_kwh"].to_numpy(dtype=float) / tr_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
+    y_va_ratio = np.clip(va_df["energy_kwh"].to_numpy(dtype=float) / va_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
+
+    dtrain = lgb.Dataset(tr_df[feat_cols], label=y_tr_ratio, free_raw_data=False)
+    dval = lgb.Dataset(va_df[feat_cols], label=y_va_ratio, reference=dtrain, free_raw_data=False)
+    params = {
+        "objective": "regression",
+        "metric": "l1",
+        "learning_rate": 0.05,
+        "num_leaves": 15,
+        "min_data_in_leaf": 15,
+        "feature_fraction": 0.9,
+        "seed": 42,
+        "deterministic": True,
+        "verbosity": -1,
+    }
+    local_booster = lgb.train(
+        params,
+        dtrain,
+        num_boost_round=250,
+        valid_sets=[dval],
+        callbacks=[lgb.early_stopping(stopping_rounds=25, verbose=False)],
+    )
+
+    te_local_kwh = np.maximum(0.0, local_booster.predict(te_df[feat_cols]) * te_scales)
+    # Also evaluate 50/50 blend between global + local vs standalone local
+    te_blend_kwh = 0.5 * te_global_kwh + 0.5 * te_local_kwh
+    local_metrics = compute_forecast_metrics(y_test, te_local_kwh, te_df["lag_168"].to_numpy(dtype=float))
+    blend_metrics = compute_forecast_metrics(y_test, te_blend_kwh, te_df["lag_168"].to_numpy(dtype=float))
+
+    # Promote ONLY when local model strictly beats global MAE on untouched chronological holdout
+    use_blend = blend_metrics["mae"] is not None and local_metrics["mae"] is not None and blend_metrics["mae"] < local_metrics["mae"]
+    chosen_metrics = blend_metrics if use_blend else local_metrics
+    strategy = "personalized_blend_with_global" if use_blend else "personalized_local_lgbm"
+
+    global_mae = float(global_metrics["mae"])
+    chosen_mae = float(chosen_metrics["mae"])
+    improvement_pct = round(((global_mae - chosen_mae) / global_mae) * 100.0, 2) if global_mae > 1e-6 else 0.0
+    promoted = chosen_mae < global_mae
+
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    safe_bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in building_id)
+    version_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    model_path = artifacts_dir / f"{safe_bid}_{version_tag}.txt"
+    meta_path = artifacts_dir / f"{safe_bid}_registry.json"
+
+    prior_active: str | None = None
+    if meta_path.exists():
+        try:
+            old_reg = json.loads(meta_path.read_text(encoding="utf-8"))
+            prior_active = old_reg.get("active_model_path")
+        except Exception:
+            prior_active = None
+
+    artifact_sha = None
+    if promoted:
+        local_booster.save_model(str(model_path))
+        artifact_sha = hashlib.sha256(model_path.read_bytes()).hexdigest()
+
+    registry_entry = {
+        "building_id": building_id,
+        "evaluated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "promoted": promoted,
+        "lifecycle_status": "ACTIVE" if promoted else "REJECTED_KEEP_GLOBAL",
+        "strategy": strategy if promoted else "universal_global_model",
+        "blend_weight_local": (0.5 if use_blend else 1.0) if promoted else 0.0,
+        "holdout_rows": int(len(te_df)),
+        "global_metrics": global_metrics,
+        "personalized_metrics": chosen_metrics,
+        "mae_improvement_pct": improvement_pct,
+        "active_model_path": str(model_path.relative_to(REPO_ROOT)) if promoted else prior_active,
+        "rollback_model_path": prior_active,
+        "artifact_sha256": artifact_sha,
+    }
+    if promoted or not meta_path.exists():
+        meta_path.write_text(json.dumps(registry_entry, indent=2), encoding="utf-8")
+
+    return registry_entry

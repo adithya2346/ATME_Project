@@ -246,10 +246,9 @@ def test_missing_forecast_origin_in_source_json_is_rejected(tmp_path: Path) -> N
         generate_recommendations("B1", clean_csv, forecast_csv)
 
 
-def test_sample_mode_disabled_by_default_when_data_absent(
+def test_sample_mode_removed_when_data_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(api_main, "ALLOW_SAMPLE_MODE", False)
     monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", tmp_path / "missing_source.json")
     monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
     monkeypatch.setattr(api_main, "CLEAN_CSV_PATH", tmp_path / "missing_clean.csv")

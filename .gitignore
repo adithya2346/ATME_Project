@@ -18,8 +18,15 @@ runtime/
 *.sqlite3-shm
 *.log
 
-# Raw downloaded datasets (never commit large raw CSVs)
+# Raw / external downloaded datasets (never commit large raw CSVs)
 data/raw/
+data/external/
+data/processed/
 data/*.tmp
 data/.*.lock
 model/artifacts/.*.lock
+
+# Frontend build outputs & dependencies
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
