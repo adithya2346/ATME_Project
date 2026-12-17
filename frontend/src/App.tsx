@@ -1,21 +1,6 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  BarChart3,
-  Building2,
-  Compass,
-  Cpu,
-  Database,
-  Factory,
-  FileText,
-  LayoutDashboard,
-  LogOut,
-  Radio,
-  Settings,
-  ShieldAlert,
-  Zap,
-} from "lucide-react";
+import { Compass, LogOut, ShieldAlert } from "lucide-react";
 import {
   AnomalyItem,
   AuthSession,
@@ -24,11 +9,14 @@ import {
   RecommendationResponse,
   V1Building,
   api,
-  cookieSessionKey,
 } from "./lib/api";
+import { ALL_NAV, type PageKey } from "./lib/navigation";
+import { pushRoute, readCurrentRoute } from "./lib/router";
 import { scrubLegacySessionStorage, sessionFromMe } from "./lib/session";
+import { AuthScreen } from "./components/AuthScreen";
 import { Backdrop, LogoMark, StatusBadge } from "./components/EnergixBrand";
 import OnboardingWizard from "./components/OnboardingWizard";
+import { RootErrorBoundary } from "./components/RootErrorBoundary";
 import { LocationWeatherProvider } from "./context/LocationWeatherContext";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
@@ -43,95 +31,11 @@ const AppliancesPage = lazy(() => import("./pages/AppliancesPage"));
 const ModelsPage = lazy(() => import("./pages/ModelsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
-export type PageKey =
-  | "overview"
-  | "energy-intelligence"
-  | "consumption"
-  | "forecasting"
-  | "optimization"
-  | "appliances"
-  | "anomalies"
-  | "industrial"
-  | "buildings"
-  | "replay"
-  | "reports"
-  | "models"
-  | "settings";
-
-const NAV_GROUPS: Array<{ group: string; items: Array<{ key: PageKey; label: string; icon: React.ReactNode }> }> = [
-  {
-    group: "Energy",
-    items: [
-      { key: "overview", label: "Overview", icon: <LayoutDashboard className="size-3.5" /> },
-      { key: "consumption", label: "Consumption", icon: <BarChart3 className="size-3.5" /> },
-      { key: "reports", label: "Reports", icon: <FileText className="size-3.5" /> },
-    ],
-  },
-  {
-    group: "Intelligence",
-    items: [
-      { key: "energy-intelligence", label: "AI Energy Intelligence", icon: <Compass className="size-3.5" /> },
-      { key: "forecasting", label: "Forecasting", icon: <BarChart3 className="size-3.5" /> },
-      { key: "optimization", label: "Savings", icon: <Zap className="size-3.5" /> },
-      { key: "anomalies", label: "Anomalies", icon: <AlertTriangle className="size-3.5" /> },
-      { key: "appliances", label: "Circuit NILM", icon: <Cpu className="size-3.5" /> },
-      { key: "industrial", label: "Industrial", icon: <Factory className="size-3.5" /> },
-    ],
-  },
-  {
-    group: "Operations",
-    items: [
-      { key: "buildings", label: "Buildings & Import", icon: <Building2 className="size-3.5" /> },
-      { key: "replay", label: "Live & Replay", icon: <Radio className="size-3.5" /> },
-    ],
-  },
-  {
-    group: "Admin",
-    items: [
-      { key: "models", label: "Models & Data", icon: <Database className="size-3.5" /> },
-      { key: "settings", label: "Settings", icon: <Settings className="size-3.5" /> },
-    ],
-  },
-];
-
-const ALL_NAV = NAV_GROUPS.flatMap((g) => g.items);
+export type { PageKey };
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
 });
-
-class RootErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  { error: Error | null }
-> {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { error: null };
-  }
-  static getDerivedStateFromError(error: Error) {
-    return { error };
-  }
-  render() {
-    if (this.state.error) {
-      return (
-        <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
-          <div role="alert" className="glass-panel max-w-md rounded-3xl p-6 space-y-3 text-xs">
-            <h1 className="text-base font-semibold text-destructive">Workspace Rendering Error</h1>
-            <p className="text-muted-foreground">{this.state.error.message}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="rounded-xl bg-glow px-4 py-2 font-semibold text-black"
-            >
-              Reload Application
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -183,19 +87,16 @@ function Workspace({
   sessionChecked: boolean;
   setSession: React.Dispatch<React.SetStateAction<AuthSession | null>>;
 }) {
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [orgName, setOrgName] = useState("");
-  const [authError, setAuthError] = useState<string | null>(null);
+  const initialRoute = readCurrentRoute();
+  const [page, setPage] = useState<PageKey>(initialRoute.page);
+  const [selectedBid, setSelectedBid] = useState(initialRoute.buildingId ?? "");
+  const [energyJobId, setEnergyJobId] = useState<string | null>(initialRoute.jobId);
+  const [invalidRouteNotice, setInvalidRouteNotice] = useState<string | null>(initialRoute.invalidPath);
 
-  const [page, setPage] = useState<PageKey>("overview");
   const [showOnboarding, setShowOnboarding] = useState(true);
   const [dbStatus, setDbStatus] = useState("checking");
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [buildings, setBuildings] = useState<V1Building[]>([]);
-  const [selectedBid, setSelectedBid] = useState("");
 
   const [readings, setReadings] = useState<ReadingPoint[]>([]);
   const [forecast, setForecast] = useState<ForecastResponse | null>(null);
@@ -217,6 +118,34 @@ function Workspace({
 
   const selectedBuilding = buildings.find((b) => b.building_id === selectedBid);
 
+  const navigate = useCallback(
+    (nextPage: PageKey, opts: { buildingId?: string; jobId?: string | null; replace?: boolean } = {}) => {
+      const targetBid = opts.buildingId !== undefined ? opts.buildingId : selectedBid;
+      const targetJob = nextPage === "energy-intelligence" ? (opts.jobId !== undefined ? opts.jobId : energyJobId) : null;
+      const st = pushRoute(nextPage, {
+        buildingId: targetBid || null,
+        jobId: targetJob,
+        replace: opts.replace,
+      });
+      setPage(st.page);
+      setInvalidRouteNotice(null);
+      if (opts.jobId !== undefined) setEnergyJobId(opts.jobId);
+    },
+    [selectedBid, energyJobId]
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const r = readCurrentRoute();
+      setPage(r.page);
+      setInvalidRouteNotice(r.invalidPath);
+      if (r.buildingId !== null) setSelectedBid(r.buildingId);
+      setEnergyJobId(r.jobId);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   const handleLogout = async () => {
     if (session?.token) {
       await api.logout(session.token).catch(() => {});
@@ -225,6 +154,7 @@ function Workspace({
     queryClient.clear();
     setSession(null);
     setBuildings([]);
+    pushRoute("overview", { replace: true });
   };
 
   useEffect(() => {
@@ -258,7 +188,11 @@ function Workspace({
       setModels(modRes.models);
       setTariffs(tRes.tariffs);
       if (bRes.buildings.length > 0 && !bRes.buildings.some((b) => b.building_id === selectedBid)) {
-        setSelectedBid(bRes.buildings[0].building_id);
+        const nextBid = bRes.buildings[0].building_id;
+        setSelectedBid(nextBid);
+        if (!invalidRouteNotice) {
+          pushRoute(page, { buildingId: nextBid, jobId: energyJobId, replace: true });
+        }
       }
       setGlobalError(null);
     } catch (e) {
@@ -327,7 +261,9 @@ function Workspace({
     if (session?.token && selectedBid) void refreshSelectedBuilding();
   }, [session?.token, selectedBid]);
 
-  const runForecast = async (options: { mode?: "live" | "historical" | "replay"; model_family?: "auto" | "lightgbm" | "xgboost" } = {}) => {
+  const runForecast = async (
+    options: { mode?: "live" | "historical" | "replay"; model_family?: "auto" | "lightgbm" | "xgboost" } = {}
+  ) => {
     if (!session?.token || !selectedBid) return;
     setLoadingForecast(true);
     setForecastMsg(null);
@@ -352,72 +288,7 @@ function Workspace({
         </div>
       );
     }
-    return (
-      <div className="min-h-screen bg-background text-foreground relative">
-        <Backdrop />
-        <main className="mx-auto flex min-h-screen max-w-5xl items-center justify-center px-4 py-12">
-          <div className="glass-panel w-full max-w-md rounded-3xl p-8 space-y-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <LogoMark />
-                <div>
-                  <h1 className="text-lg font-semibold tracking-tight">ENERGIX AI 4.0</h1>
-                  <p className="text-xs text-muted-foreground">Universal Energy Intelligence &amp; NILM</p>
-                </div>
-              </div>
-              <StatusBadge tone={dbStatus.startsWith("postgresql: ok") ? "glow" : "signal"} label={dbStatus.startsWith("postgresql: ok") ? "PostgreSQL Ready" : "Check Backend"} />
-            </div>
-
-            {globalError && (
-              <div role="alert" className="rounded-xl border border-amber/30 bg-amber/10 px-3 py-2 text-xs text-amber">
-                {globalError}
-              </div>
-            )}
-
-            <div className="flex rounded-xl border border-hairline p-1 text-xs">
-              <button type="button" onClick={() => setAuthMode("login")} className={`flex-1 rounded-lg py-1.5 font-medium ${authMode === "login" ? "bg-glow text-black" : "text-muted-foreground"}`}>
-                Sign In
-              </button>
-              <button type="button" onClick={() => setAuthMode("register")} className={`flex-1 rounded-lg py-1.5 font-medium ${authMode === "register" ? "bg-glow text-black" : "text-muted-foreground"}`}>
-                Create Organization
-              </button>
-            </div>
-
-            <form
-              className="space-y-3"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setAuthError(null);
-                try {
-                  const res =
-                    authMode === "login"
-                      ? await api.login(email.trim(), password)
-                      : await api.register({ email: email.trim(), password, full_name: fullName.trim(), organization_name: orgName.trim() });
-                  const next: AuthSession = { token: cookieSessionKey(res.user), user: res.user };
-                  scrubLegacySessionStorage();
-                  setSession(next);
-                } catch (ex) {
-                  setAuthError((ex as Error).message);
-                }
-              }}
-            >
-              {authMode === "register" && (
-                <>
-                  <input required placeholder="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full rounded-xl border border-hairline bg-background px-3.5 py-2.5 text-sm" />
-                  <input required placeholder="Organization name" value={orgName} onChange={(e) => setOrgName(e.target.value)} className="w-full rounded-xl border border-hairline bg-background px-3.5 py-2.5 text-sm" />
-                </>
-              )}
-              <input required type="email" placeholder="Work email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-xl border border-hairline bg-background px-3.5 py-2.5 text-sm" />
-              <input required type="password" minLength={8} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full rounded-xl border border-hairline bg-background px-3.5 py-2.5 text-sm" />
-              {authError && <p role="alert" className="text-xs text-destructive">{authError}</p>}
-              <button type="submit" className="w-full rounded-xl bg-glow py-2.5 text-sm font-semibold text-black hover:opacity-90">
-                Access Live Platform
-              </button>
-            </form>
-          </div>
-        </main>
-      </div>
-    );
+    return <AuthScreen dbStatus={dbStatus} globalError={globalError} onAuthenticated={setSession} />;
   }
 
   return (
@@ -429,7 +300,9 @@ function Workspace({
             <LogoMark />
             <div>
               <span className="text-sm font-semibold tracking-tight">ENERGIX AI 4.0</span>
-              <span className="ml-2 text-xs text-muted-foreground hidden sm:inline">· {session.user.full_name} ({session.user.role})</span>
+              <span className="ml-2 text-xs text-muted-foreground hidden sm:inline">
+                · {session.user.full_name} ({session.user.role})
+              </span>
             </div>
           </div>
 
@@ -438,7 +311,11 @@ function Workspace({
               <select
                 aria-label="Active facility"
                 value={selectedBid}
-                onChange={(e) => setSelectedBid(e.target.value)}
+                onChange={(e) => {
+                  const nextBid = e.target.value;
+                  setSelectedBid(nextBid);
+                  pushRoute(page, { buildingId: nextBid, jobId: energyJobId });
+                }}
                 className="rounded-xl border border-hairline bg-card px-3 py-1.5 text-xs"
               >
                 {buildings.map((b) => (
@@ -453,16 +330,19 @@ function Workspace({
               onClick={() => setShowOnboarding((v) => !v)}
               className="inline-flex items-center gap-1 rounded-xl border border-hairline px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground"
             >
-              <Compass className="size-3.5" /> Guide
+              <Compass className="size-3.5" aria-hidden="true" /> Guide
             </button>
-            <StatusBadge tone={dbStatus.startsWith("postgresql: ok") ? "glow" : "signal"} label={dbStatus.startsWith("postgresql: ok") ? "PostgreSQL" : "Offline"} />
+            <StatusBadge
+              tone={dbStatus.startsWith("postgresql: ok") ? "glow" : "signal"}
+              label={dbStatus.startsWith("postgresql: ok") ? "PostgreSQL" : "Offline"}
+            />
             <button
               type="button"
               onClick={() => void handleLogout()}
               aria-label="Sign out"
               className="inline-flex items-center gap-1 rounded-xl border border-hairline px-2.5 py-1.5 text-xs hover:border-destructive/40"
             >
-              <LogOut className="size-3.5" /> Sign Out
+              <LogOut className="size-3.5" aria-hidden="true" /> Sign Out
             </button>
           </div>
         </div>
@@ -472,10 +352,10 @@ function Workspace({
             <button
               key={item.key}
               type="button"
-              aria-current={page === item.key ? "page" : undefined}
-              onClick={() => setPage(item.key)}
+              aria-current={page === item.key && !invalidRouteNotice ? "page" : undefined}
+              onClick={() => navigate(item.key)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition ${
-                page === item.key
+                page === item.key && !invalidRouteNotice
                   ? "bg-glow/15 text-glow border border-glow/40 font-semibold"
                   : "border border-transparent text-muted-foreground hover:text-foreground hover:bg-card"
               }`}
@@ -489,8 +369,21 @@ function Workspace({
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
         {globalError && (
           <div role="alert" className="flex items-center gap-2 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-3 text-xs text-amber">
-            <ShieldAlert className="size-4 shrink-0" />
+            <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
             <span>{globalError}</span>
+          </div>
+        )}
+
+        {invalidRouteNotice && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-3 text-xs">
+            <span className="text-amber">Route &ldquo;{invalidRouteNotice}&rdquo; was not found.</span>
+            <button
+              type="button"
+              onClick={() => navigate("overview", { replace: true })}
+              className="rounded-xl border border-hairline bg-background px-3 py-1.5 text-foreground hover:border-glow/40"
+            >
+              Go to Overview
+            </button>
           </div>
         )}
 
@@ -499,7 +392,7 @@ function Workspace({
             hasBuildings={buildings.length > 0}
             historyHours={selectedBuilding?.history_hours ?? 0}
             hasForecast={Boolean(forecast?.points?.length)}
-            onNavigate={(tab) => setPage(tab as PageKey)}
+            onNavigate={(tab) => navigate(tab as PageKey)}
             onDismiss={() => setShowOnboarding(false)}
           />
         )}
@@ -513,7 +406,7 @@ function Workspace({
               histMetrics={histMetrics}
               loadingForecast={loadingForecast}
               onGenerateForecast={() => void runForecast({})}
-              onOpenBuildings={() => setPage("buildings")}
+              onOpenBuildings={() => navigate("buildings")}
             />
           )}
           {page === "energy-intelligence" && (
@@ -521,6 +414,11 @@ function Workspace({
               token={session.token}
               defaultFullName={session.user.full_name}
               defaultEmail={session.user.email}
+              initialJobId={energyJobId}
+              onJobIdChange={(jid) => {
+                setEnergyJobId(jid);
+                pushRoute("energy-intelligence", { buildingId: selectedBid || null, jobId: jid, replace: true });
+              }}
             />
           )}
           {page === "consumption" && <ConsumptionPage token={session.token} buildingId={selectedBid} />}
@@ -543,7 +441,10 @@ function Workspace({
               buildings={buildings}
               selectedBuilding={selectedBuilding}
               meters={meters}
-              onSelectBuilding={setSelectedBid}
+              onSelectBuilding={(bid) => {
+                setSelectedBid(bid);
+                pushRoute(page, { buildingId: bid, jobId: energyJobId });
+              }}
               onRefreshAll={refreshOrgLists}
             />
           )}

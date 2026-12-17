@@ -20,3 +20,7 @@
 ## Stage 1 — Auth Cookies, CSRF & Same-Origin Proxy (`F-01`)
 - `.\model\.venv\Scripts\python.exe -m pytest tests/test_stage1_auth_security.py tests/test_v1_api_postgres.py tests/test_core_journey_e2e.py -q`: **5 passed** (`15.83s`). Verified: cookie-only `X-Auth-Transport: cookie` omits `access_token` from response JSON, sets `HttpOnly`/`SameSite=Lax` + rotated CSRF token, enforces constant-time CSRF check (`403` on missing/mismatched), recovers session via `/auth/me`, blocks cross-org `403`, revokes JWT `jti` on `/auth/logout` (`401` on replay), rejects expired tokens (`401`), enforces `Secure=True` in production/HTTPS, preserves `Authorization: Bearer` compatibility.
 - `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`8 files, 24 passed in 20.68s`), `npm run build` (`4.73s`).
+
+## Stage 2 — URL Routing, Component Decomposition & Dual-UI Docs (`F-02`, `F-13`, `F-14`)
+- `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`9 files, 27 passed in 18.26s`, adding `Router.test.ts`), `npm run build` (`4.83s`).
+- Refactored `EnergyIntelligencePage.tsx` (`878->221` LOC), `LocationWeatherCard.tsx` (`545->225` LOC), `App.tsx` (`565->496` LOC), `api.ts` (`522->427` LOC), `LocationWeatherContext.tsx` (`495->405` LOC).
