@@ -98,7 +98,20 @@ def _validate_user_form(
     }
 
 
-def _run_background_job(job_id: str, raw_bytes: bytes, filename: str, user_details: dict[str, Any]) -> None:
+def _resolve_request_id(request: Request) -> str:
+    raw = (request.headers.get("X-Request-ID") or "").strip()
+    if raw and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", raw):
+        return raw
+    return f"req_{uuid.uuid4().hex[:12]}"
+
+
+def _run_background_job(
+    job_id: str,
+    raw_bytes: bytes,
+    filename: str,
+    user_details: dict[str, Any],
+    request_id: str,
+) -> None:
     def _on_step(step: str, step_status: str, result: dict[str, Any] | None, err: str | None) -> None:
         with _JOBS_LOCK:
             job = _ANALYZE_JOBS.get(job_id)
@@ -127,13 +140,20 @@ def _run_background_job(job_id: str, raw_bytes: bytes, filename: str, user_detai
                 job["user_details"] = out["user_details"]
                 job["csv_metadata"] = out["csv_metadata"]
                 job["summary"] = out["summary"]
-    except Exception as exc:
-        logger.warning("Energy analysis background job %s failed: %s", job_id, exc)
+    except ValueError as exc:
+        logger.warning("Energy analysis background job %s validation error (request_id=%s): %s", job_id, request_id, exc)
         with _JOBS_LOCK:
             job = _ANALYZE_JOBS.get(job_id)
             if job:
                 job["status"] = "failed"
                 job["error"] = str(exc)
+    except Exception:
+        logger.exception("Energy analysis background job %s failed (request_id=%s)", job_id, request_id)
+        with _JOBS_LOCK:
+            job = _ANALYZE_JOBS.get(job_id)
+            if job:
+                job["status"] = "failed"
+                job["error"] = f"Energy analysis failed (reference: {request_id})."
 
 
 @energy_router.post("/analyze")
@@ -152,6 +172,7 @@ async def analyze_energy_consumption(
     ctx: AuthContext = Depends(require_auth),
 ) -> dict[str, Any]:
     """Validate user inputs + CSV and execute XGBoost -> NILM -> Recommendations sequentially without blocking the event loop."""
+    request_id = _resolve_request_id(request)
     require_scope(ctx, "analyze")
     enforce_endpoint_rate_limit(
         request,
@@ -229,7 +250,7 @@ async def analyze_energy_consumption(
 
         worker = threading.Thread(
             target=_run_background_job,
-            args=(job_id, raw_bytes, filename, user_details),
+            args=(job_id, raw_bytes, filename, user_details, request_id),
             daemon=True,
         )
         worker.start()
@@ -246,10 +267,10 @@ async def analyze_energy_consumption(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("Energy analysis pipeline failure")
+        logger.exception("Energy analysis pipeline failure (request_id=%s)", request_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Energy analysis pipeline failed: {exc}",
+            detail=f"Energy analysis failed (reference: {request_id}).",
         ) from exc
 
 
