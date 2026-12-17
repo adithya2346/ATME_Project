@@ -11,8 +11,10 @@ import { Backdrop } from "./components/EnergixBrand";
 import OnboardingWizard from "./components/OnboardingWizard";
 import { RootErrorBoundary } from "./components/RootErrorBoundary";
 import { LocationWeatherProvider } from "./context/LocationWeatherContext";
+import { VirtualMeterProvider } from "./context/VirtualMeterContext";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
+const VirtualSmartMeterPage = lazy(() => import("./pages/VirtualSmartMeterPage"));
 const EnergyIntelligencePage = lazy(() => import("./pages/EnergyIntelligencePage"));
 const ConsumptionPage = lazy(() => import("./pages/ConsumptionPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
@@ -54,12 +56,14 @@ export default function App() {
   return (
     <RootErrorBoundary>
       <LocationWeatherProvider token={session?.token ?? null}>
-        <Workspace
-          key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
-          session={session}
-          sessionChecked={sessionChecked}
-          setSession={setSession}
-        />
+        <VirtualMeterProvider>
+          <Workspace
+            key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
+            session={session}
+            sessionChecked={sessionChecked}
+            setSession={setSession}
+          />
+        </VirtualMeterProvider>
       </LocationWeatherProvider>
     </RootErrorBoundary>
   );
@@ -150,6 +154,18 @@ function Workspace({
           <div role="status" className="glass-panel rounded-2xl px-5 py-4 text-xs text-muted-foreground">
             Verifying session…
           </div>
+        </div>
+      );
+    }
+    if (page === "virtual-smart-meter") {
+      return (
+        <div className="min-h-screen bg-background text-foreground relative">
+          <Backdrop />
+          <main className="mx-auto max-w-[1360px] px-5 py-6 sm:px-8">
+            <Suspense fallback={<div className="glass-panel rounded-3xl p-6 text-xs text-muted-foreground">Loading Virtual Smart Meter…</div>}>
+              <VirtualSmartMeterPage />
+            </Suspense>
+          </main>
         </div>
       );
     }
@@ -310,6 +326,7 @@ function Workspace({
             />
           )}
           {page === "replay" && <LiveReplayPage token={session.token} userRole={session.user.role} />}
+          {page === "virtual-smart-meter" && <VirtualSmartMeterPage />}
           {(page === "anomalies" || page === "optimization" || page === "industrial") && (
             <InsightsPage
               token={session.token}

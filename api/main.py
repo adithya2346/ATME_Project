@@ -27,6 +27,7 @@ from api.realtime_routes import (
 from api.v1_routes import get_pg_session_factory, v1_router
 from api.nilm_routes import nilm_router
 from api.location_routes import location_router
+from api.virtual_meter_routes import virtual_meter_router
 from api.energy_routes import energy_router
 from db.repository import recover_stale_background_jobs
 from realtime.runtime_health import set_runtime_health
@@ -241,6 +242,7 @@ app.include_router(v1_router)
 app.include_router(nilm_router)
 app.include_router(location_router)
 app.include_router(energy_router)
+app.include_router(virtual_meter_router)
 
 
 def _json_safe(value: Any) -> Any:
