@@ -2,7 +2,7 @@
 
 ## 1. Local Windows PowerShell Setup
 
-1. Ensure PostgreSQL 16 (`docker compose up -d`), Python 3.11 `.venv` (`model\.venv`), and `frontend/node_modules` are installed per [README.md](file:///c:/Users/deeks/Downloads/ATME_Project/README.md).
+1. Ensure PostgreSQL 16 (`docker compose up -d`), Python 3.11 `.venv` (`model\.venv`), and `frontend/node_modules` are installed per [README.md](../README.md).
 2. Optional Google Reverse Geocoding configuration (leave empty to run GPS coordinates + Open-Meteo without Google reverse-geocoded street-level lookup):
    ```powershell
    $env:GOOGLE_GEOCODING_API_KEY = "your-server-side-restricted-google-key"

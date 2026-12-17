@@ -3,8 +3,8 @@
 Detailed gate reports:
 - **Part A Release Gate:** [PART_A_VERIFICATION.md](PART_A_VERIFICATION.md)
 - **Part B (NILM) Release Gate:** [PART_B_VERIFICATION.md](PART_B_VERIFICATION.md)
-- **Pre-Upgrade Audit:** [ENERGIX_3_AUDIT.md](ENERGIX_3_AUDIT.md)
-- **Task & Phase Tracker:** [ENERGIX_3_TASKS.md](ENERGIX_3_TASKS.md)
+- **Pre-Upgrade Audit:** [archive/ENERGIX_3_AUDIT.md](archive/ENERGIX_3_AUDIT.md)
+- **Task & Phase Tracker:** [archive/ENERGIX_3_TASKS.md](archive/ENERGIX_3_TASKS.md)
 
 ## Verified Quantitative Benchmarks
 

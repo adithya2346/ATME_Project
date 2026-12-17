@@ -3,15 +3,15 @@
 Full-stack multi-domain electricity forecasting, guided real-data onboarding, anomaly investigation workflows, tariff-aware optimization, multi-format reporting, PostgreSQL persistence, and Non-Intrusive Load Monitoring (NILM) platform built upon the preserved ENERGIX AI baseline.
 
 - **Preserved Historical Benchmark (2016–2017 Hog BDG2 Education):** LightGBM MAPE **9.673%** vs Weekly Seasonal Baseline **11.887%** (`18.63%` relative error reduction on Dec 2–31, 2017 holdout; NOT measured energy savings).
-- **Multi-Model Benchmarking (`universal/`):** Supports Residential, Commercial, Education, and Industrial buildings across `1,271,429` canonical hourly rows (`72` verified cohort facilities + `1,180`-building site-disjoint classifier):
-  - **Global XGBoost:** Seen WAPE **10.572%** / Unseen WAPE **10.205%** vs Global LightGBM **12.099%** / **10.641%** and Weekly Baseline **18.430%** / **15.296%**.
-  - **Single-Building vs Global XGBoost:** Across 15 representative buildings across all 4 domains, Global XGBoost achieved **14.55%** mean WAPE vs Single-Building XGBoost **15.24%** and Global LightGBM **15.78%**.
-  - **Lag-Free Cold-Start Prior:** `coldstart_lgbm.txt` handles `<24h` / metadata-only onboarding honestly (MAE **60.85 kWh** / WAPE **87.55%** on disjoint unseen buildings — clearly worse than `>=24h`/`>=192h` lag models and explicitly labeled as rough initial prior).
-  - **Personalization Validation Gate:** Chronological holdout comparison across **Local LightGBM**, **Global Blend**, and **Ridge Calibration** (`personalize_and_evaluate_building`), promoting only on strict holdout MAE reduction with 1-click rollback.
+- **Multi-Model Benchmarking & Served Universal Pipeline (`universal/`, `universal/artifacts/served_pipeline_evaluation.json`):**
+  - `universal_xgb_residual.json` (which was previously fitted to in-sample training residuals and selected on test metrics) is **disabled by default in serving** (`enable_xgb_residual: false`).
+  - **Served Global Pipeline (residual disabled):** Seen holdout (`135,682` rows): Global XGBoost WAPE **10.572%** (MAE **13.2598 kWh**) vs Global LightGBM **12.099%** (MAE **15.1756 kWh**) and Weekly Baseline **18.430%**; Unseen holdout (`82,651` rows): Global XGBoost WAPE **10.205%** (MAE **7.0934 kWh**) vs Global LightGBM **10.641%** (MAE **7.3967 kWh**) and Weekly Baseline **15.296%**; End-to-end 20-building `predict_next_24h` (`480` rows): Global XGBoost WAPE **3.725%** (MAE **4.6089 kWh**) vs Global LightGBM **3.941%** (MAE **4.8768 kWh**) and Weekly Baseline **5.690%**.
+  - **Limited-Data (<24h) Behavior:** `coldstart_lgbm.txt` scored WAPE **87.55%** with area (**95.92%** without) vs **80.37%** for the domain median baseline in benchmark evaluations (with temperature inputs that live serving may lack); therefore `<24h` requests (at least 2 hourly points) serve `domain_median_baseline` labeled `confidence_level="low"`, while coarser-than-hourly uploads return HTTP `400`.
+  - **Personalization Validation Gate:** Chronological 3-way split (`train -> gap -> val -> gap -> test`) selecting among **Local LightGBM**, **Global Blend**, and **Ridge Calibration** on `val` and evaluating the winner once on untouched `test` (`personalize_and_evaluate_building`), with 1-click rollback.
   - **Guided Real-Data Historical Import (`universal/importer.py`):** Self-service dry-run + chunked PostgreSQL import of verified BDG2, UCI Household, and UCI Steel facilities tagged strictly as `historical_data`.
   - **Verified EDA Notebooks (`notebooks/01..05`):** Reproducible executed `.ipynb` notebooks against the canonical registry and holdout artifacts.
-- **Part B 1-Minute NILM (`nilm/`):** Causal CPU PyTorch `CausalSeq2PointCNN` trained chronologically on **2,075,259** 1-minute observations (`uci_household_power_nilm`, CC BY 4.0): Test Macro MAE **70.755 W** vs Empirical Baseline **103.414 W**, **0** energy conservation violations across `298,642` test points, explicit `unallocated_residual`, `is_measured = false` provenance, and hard `422 INSUFFICIENT_RESOLUTION` / `DOMAIN_INCOMPATIBLE` safeguards. UK-DALE, MIT REDD, REFIT, Low Carbon London, and iAWE remain marked `BLOCKED` without local archives/credentials.
-- **PostgreSQL 16 + Hardened FastAPI + Modular React/Vite UI:** Alembic migrations (`0001` through `0004_v4_workflows_reports`), JWT revocation (`/api/v1/auth/logout`), auth rate limiting, production secret guard, durable job restart recovery, persisted anomaly acknowledge/resolve, recommendation status tracking, CSV + printable HTML/PDF reports, and a modular lazy-loaded React + TanStack Query + Recharts SPA (`26.24 kB` entry JS, `9/9` Vitest tests, `0` ESLint errors).
+- **Part B 1-Minute NILM (`nilm/`, `nilm/artifacts/nilm_deployed_evaluation.json`):** Deployed model `nilm_cnn_lstm_multitask_v2` (`CausalSeq2PointCNNLSTM`, version `2.0.0`, `window_size=60`, `in_channels=8`) evaluated without retraining chronologically on **2,075,259** 1-minute observations (`uci_household_power_nilm`, CC BY 4.0): Test Macro MAE **58.9291 W** vs Empirical Baseline **103.4138 W** (Macro F1 **0.6093** vs **0.5174**), **0** energy conservation violations across `298,642` test points, explicit `unallocated_residual`, `is_measured = false` provenance, and hard `422 INSUFFICIENT_RESOLUTION` / `DOMAIN_INCOMPATIBLE` safeguards. Per-circuit test recall (F1): `kitchen_submeter` **0.5383** (`0.6348`), `laundry_submeter` **0.1782** (`0.2664`), `hvac_water_heater` **0.9638** (`0.9266`). UK-DALE, MIT REDD, REFIT, Low Carbon London, and iAWE remain marked `BLOCKED` without local archives/credentials.
+- **PostgreSQL 16 + Hardened FastAPI + Modular React/Vite UI:** Alembic migrations (`0001` through `0005`), `HttpOnly` cookie + CSRF auth with JWT revocation (`/api/v1/auth/logout`), org-isolated persisted `BackgroundJob` analysis runs, single-worker (`--workers 1`) in-memory endpoint rate limiting, SSRF-hardened connectors, persisted anomaly acknowledge/resolve, recommendation status tracking, CSV + printable HTML/PDF reports, and a modular lazy-loaded React + Recharts SPA. Staging and production require PostgreSQL (`ENERGIX_DATABASE_URL`); `ENERGIX_DB_PATH` SQLite mode is strictly an explicit local/test-only option.
 
 > **Honest Scope Disclosures:** External datasets (BDG2, UCI ID 235, UCI ID 851) are historical records, NOT live ATME campus meter hardware. Physical submeter plugs and real-time campus meter feeds remain unverified in hardware (TCP/HTTP gateway probes fail explicitly as `UNREACHABLE` when offline).
 
@@ -55,7 +55,7 @@ Full-stack multi-domain electricity forecasting, guided real-data onboarding, an
 ```text
 .github/workflows/ci.yml       Python 3.11 + PostgreSQL 16 + Alembic + Pytest + React Vite CI
 docker-compose.yml             Local PostgreSQL 16 container (energix)
-alembic/versions/              Schema migrations: 0001_initial_part_a, 0002_part_b_nilm
+alembic/versions/              Schema migrations: 0001 through 0005_job_organization_id
 db/                            SQLAlchemy 2.x ORM models, session readiness, repositories, SQLite migrator
 universal/                     Part A datasets, preprocessing, classifier, LightGBM/Ridge forecaster, industrial, anomaly, optimization
 nilm/                          Part B 1-min dataset registry, preprocessing, PyTorch CausalSeq2PointCNN, estimation & personalization
@@ -67,7 +67,7 @@ api/
 frontend/                      Primary React + Vite + TypeScript + Tailwind SPA (`HttpOnly` cookie auth, URL routing, Recharts, zero mocks)
 dashboard/                     Preserved Member 3 Streamlit + Plotly alternate demo UI (strictly fails closed without fake sample data)
 recommend/                     Tariff assumptions, 4-rule optimization engine & validated savings helpers
-docs/                          Architecture, Task Ledger, Part A & Part B Verification Gates, Pre-upgrade Audit
+docs/                          Architecture, security, pitch/demo guides, and archived audit notes (docs/archive/)
 data/ & model/                 Preserved Member 1 Hog BDG2 datasets, contracts, and SHA-256 verified models
 tests/                         API, recommendation, real-time, PostgreSQL, Part A Universal, and Part B NILM suites
 ```
@@ -288,16 +288,16 @@ CORS defaults strictly to local development origins (`http://localhost:8501`, `h
 
 - **Live API mode:** `dashboard/app.py` connects to `http://127.0.0.1:8000` (override with `ENERGIX_API_BASE_URL`), renders **DATA SOURCE: REAL** and **METRICS: VERIFIED** badges, plots historical vs predicted (`Dec 2–31, 2017`) and next-24-hour (`Jan 1, 2018`) hourly bars with peak-hour highlights, displays Model Performance (`9.67%` vs `11.89%`, `18.63%` error reduction), and renders per-building recommendation cards.
 - **Offline fallback:** If port `8000` is unreachable, `dashboard/data_access.py` falls back gracefully to verified local artifacts in `data/` (**DATA SOURCE: OFFLINE**) and displays a clear offline banner while hiding backend-only recommendations; only if no local dataset exists does it fall back to `dashboard/sample_data/` (**SAMPLE**).
-- **Demo preparation:** Follow [docs/DEMO_SCRIPT.md](file:///c:/Users/deeks/Downloads/ATME_Project/docs/DEMO_SCRIPT.md), [docs/PITCH_OUTLINE.md](file:///c:/Users/deeks/Downloads/ATME_Project/docs/PITCH_OUTLINE.md), and [docs/ARCHITECTURE.md](file:///c:/Users/deeks/Downloads/ATME_Project/docs/ARCHITECTURE.md). Start with `.\start_app.ps1`, open `http://127.0.0.1:8501`, confirm **REAL** + **VERIFIED** badges, switch buildings in the sidebar, and state clearly that `18.63%` is forecasting error reduction and `2018-01-01` is the dataset's forecast horizon.
+- **Demo preparation:** Follow [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md), [docs/PITCH_OUTLINE.md](docs/PITCH_OUTLINE.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Start with `.\start_app.ps1` (or `.\start_app.ps1 -Ui Streamlit` for the alternate Member 3 view), confirm **REAL** + **VERIFIED** badges, switch buildings in the sidebar, and state clearly that `18.63%` is forecasting error reduction and `2018-01-01` is the dataset's forecast horizon.
 
 ## Tests and troubleshooting
 
 ```powershell
-python -m pytest -v
-python -m pytest model/tests -v
+python -m pytest -q -rs
+cd frontend; npm run lint; npm run typecheck; npm test -- --run; npm run build
 ```
 
-The test suite verifies **126** automated tests across all modules: Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), Member 3 dashboard data-access/UI (`37` tests), original end-to-end integration/security/live-Uvicorn tests (`12` tests), and real-time ingestion/storage/timezone/inference/scheduler/replay/API/release-gate tests (`23` tests). See `model/PLAN.md` for Member 1's phase ledger.
+Run both suites with `ENERGIX_DATABASE_URL` and `ENERGIX_TEST_DATABASE_URL` pointed at a disposable PostgreSQL 16 database (and `ENERGIX_DB_PATH` unset so PostgreSQL tests do not fall back to SQLite or skip). See CI checks in `.github/workflows/ci.yml`.
 
 *Note on pytest warnings:* `starlette.testclient` (`starlette==1.10.0` via `fastapi==0.168.1`) emits one upstream `StarletteDeprecationWarning` requesting `httpx2` when importing `TestClient` with `httpx==0.29.0`; zero deprecation warnings originate from project source code.
 
@@ -325,7 +325,7 @@ more seasons, and measure savings independently before making reduction claims.
 
 ## Real-time ingestion & simulation replay upgrade
 
-The platform now supports three isolated operating modes backed by SQLite WAL persistence (`runtime/energix.sqlite3`, gitignored) and the verified Member 1 LightGBM artifacts without altering any historical CSV/JSON results:
+The platform supports three isolated operating modes backed primarily by PostgreSQL 16 (`ENERGIX_DATABASE_URL`, mandatory in staging/production) or an explicit local/test-only SQLite file (`ENERGIX_DB_PATH`, rejected in staging/production) alongside the verified forecasting artifacts without altering historical benchmark CSV/JSON results:
 
 1. **HISTORICAL (`HISTORICAL DATA`):** Serves the verified `2016–2017` BDG2 benchmark and `2018-01-01` forecast from static `data/` artifacts.
 2. **SIMULATION REPLAY (`SIMULATION REPLAY`):** Streams December 2017 BDG2 readings (with a 21-day warm-up) using `model/artifacts/evaluation_model.txt` (`training_cutoff = 2017-12-01`) for strictly out-of-sample dynamic rolling evaluation.

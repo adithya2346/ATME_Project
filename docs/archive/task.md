@@ -1,7 +1,7 @@
 # ENERGIX AI v2 Remediation Task Tracker
 
 - **Active Branch:** `fix/energix-v2-remediation`
-- **Current Stage:** Stage 7 Verified (`9.4 / 10` provisional; F-01..F-16 VERIFIED; awaiting PR review/merge approval)
+- **Current Stage:** Stage 7 Verified (F-01..F-16 archived snapshot; self-assigned numerical score removed)
 
 ## Stage Statuses
 
@@ -14,7 +14,7 @@
 | Stage 4 | Design tokens & app shell sidebar/topbar | Design System | VERIFIED | Commit `5b41474` |
 | Stage 5 | Pages, WCAG 2.2 AA accessibility, charts, tables | F-03..F-10, F-12 | VERIFIED | Commit `2c6fc14` |
 | Stage 6 | Deep E2E tests, CI gates & bundle/perf lab check | F-16 | VERIFIED | Commit `83a95f3` |
-| Stage 7 | Full verification, CI gate & re-audit | Release readiness | VERIFIED | Chrome & Edge E2E, `216` pytest, `37` Vitest, `36` Streamlit, `0` npm vulns, `74/74` OpenAPI; score `9.4/10` provisional |
+| Stage 7 | Full verification, CI gate & re-audit | Release readiness | VERIFIED | Chrome & Edge E2E, `216` pytest, `37` Vitest, `36` Streamlit, `0` npm vulns, `74/74` OpenAPI (historical Stage 7 snapshot) |
 
 ## Next Exact Action
 Push `fix/energix-v2-remediation` to `origin`, open a draft/review PR (without merging), and deliver the final remediation & verification report.
