@@ -479,11 +479,13 @@ class UniversalForecaster:
         xgb_path: Path = UNIVERSAL_XGB_PATH,
         xgb_residual_path: Path = UNIVERSAL_XGB_RESIDUAL_PATH,
         coldstart_path: Path = COLDSTART_MODEL_PATH,
+        enable_xgb_residual: bool = False,
     ) -> None:
         self.model_path = model_path
         self.xgb_path = xgb_path
         self.xgb_residual_path = xgb_residual_path
         self.coldstart_path = coldstart_path
+        self.enable_xgb_residual = bool(enable_xgb_residual)
         self._booster: lgb.Booster | None = None
         self._xgb_model: Any | None = None
         self._xgb_residual_model: Any | None = None
@@ -509,6 +511,9 @@ class UniversalForecaster:
         return self._xgb_model
 
     def _get_xgb_residual_model(self) -> Any | None:
+        # Residual booster was fitted to in-sample residuals and test-promoted; disabled by default in serving.
+        if not self.enable_xgb_residual:
+            return None
         if self._xgb_residual_model is None and self.xgb_residual_path.exists():
             import xgboost as xgb
 
