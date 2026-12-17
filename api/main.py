@@ -272,8 +272,12 @@ def _require_verified_source(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail=f"Verified artifact '{artifact_path}' is missing.",
                 )
-            actual_sha = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
-            if actual_sha != expected_sha:
+            raw_bytes = artifact_path.read_bytes()
+            actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+            crlf_sha = hashlib.sha256(
+                raw_bytes.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            ).hexdigest()
+            if actual_sha != expected_sha and crlf_sha != expected_sha:
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail=f"Checksum mismatch for '{artifact_path.name}'; data may be corrupted or out of sync.",

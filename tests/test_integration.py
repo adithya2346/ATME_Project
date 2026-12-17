@@ -321,3 +321,30 @@ def test_summary_endpoint_and_rules_module_and_forecast_validation(
     monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", bad_fc)
     monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", src)
     assert client.get("/forecast", params={"building_id": "B1"}).status_code == 500
+
+
+def test_crlf_source_checksum_accepts_lf_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Simulate Linux git checkout (LF) matching a Windows-recorded CRLF output_sha256
+    crlf_bytes = b"timestamp,building_id,actual_kwh,predicted_kwh\r\n2018-01-01T00:00:00,B1,,10.0\r\n"
+    lf_bytes = crlf_bytes.replace(b"\r\n", b"\n")
+    fc = tmp_path / "forecast.csv"
+    fc.write_bytes(lf_bytes)
+    src = tmp_path / "source.json"
+    src.write_text(
+        json.dumps(
+            {
+                "mode": "real",
+                "training_status": "completed",
+                "metrics_verified": True,
+                "forecast_origin": "2017-12-31T23:00:00",
+                "output_sha256": {"forecast.csv": hashlib.sha256(crlf_bytes).hexdigest()},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", fc)
+    monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", src)
+    resp = client.get("/forecast", params={"building_id": "B1"})
+    assert resp.status_code == 200

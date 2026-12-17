@@ -34,7 +34,7 @@ jobs:
       - name: Verify committed data contracts and model artifact checksums
         run: |
           python - <<'PY'
-          import hashlib, json, pandas as pd
+          import hashlib, json, lightgbm as lgb, pandas as pd
           from pathlib import Path
           from model.validate import validate_outputs
 
@@ -48,9 +48,21 @@ jobs:
           validate_outputs(clean, forecast, metrics, source)
 
           repro = json.loads(Path("model/artifacts/reproducibility.json").read_text(encoding="utf-8"))["identical_sha256"]
+          git_lf_models = {
+              "model/artifacts/evaluation_model.txt": "3e4d14b9a5656cb59d513d36811aae528cd19c1da45e80506aa8c0dad1483f22",
+              "model/artifacts/model.txt": "159687f320a49ba4eeff142ea375daa1c6484b2dc66f77ec717b0c45df57f81c",
+          }
           for rel_path, expected in repro.items():
-              actual = hashlib.sha256(Path(rel_path).read_bytes()).hexdigest()
-              assert actual == expected, f"SHA-256 mismatch for {rel_path}: {actual} != {expected}"
+              raw = Path(rel_path).read_bytes()
+              actual = hashlib.sha256(raw).hexdigest()
+              crlf = hashlib.sha256(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")).hexdigest()
+              valid = {expected}
+              if rel_path in git_lf_models:
+                  valid.add(git_lf_models[rel_path])
+              assert actual in valid or crlf in valid, f"SHA-256 mismatch for {rel_path}: {actual} / {crlf}"
+              if rel_path.endswith(".txt"):
+                  booster = lgb.Booster(model_file=rel_path)
+                  assert booster.num_trees() > 0
           print(f"Verified contracts ({len(clean)} clean, {len(forecast)} forecast) and {len(repro)} SHA-256 digests.")
           PY
 
