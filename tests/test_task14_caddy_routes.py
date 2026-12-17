@@ -34,3 +34,10 @@ def test_caddyfile_staging_matches_all_fastapi_routes() -> None:
             uncovered.append(route)
 
     assert not uncovered, f"FastAPI routes missing from Caddyfile.staging @backend: {uncovered}"
+
+
+def test_caddyfile_staging_sets_default_sni_for_non_sni_clients() -> None:
+    text = (REPO_ROOT / "Caddyfile.staging").read_text(encoding="utf-8")
+    assert "default_sni 127.0.0.1" in text, (
+        "Caddyfile.staging must configure default_sni so HTTPS requests to 127.0.0.1 without SNI succeed."
+    )

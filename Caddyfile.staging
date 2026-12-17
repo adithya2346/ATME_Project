@@ -2,6 +2,7 @@
     auto_https disable_redirects
     http_port 8088
     https_port 8443
+    default_sni 127.0.0.1
 }
 
 {$STAGING_SITE_ADDRESS:https://localhost:8443, https://127.0.0.1:8443} {
