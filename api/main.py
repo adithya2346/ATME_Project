@@ -1,0 +1,474 @@
+"""FastAPI application entrypoint for ENERGIX AI (API + Recommendations)."""
+
+import json
+import logging
+import math
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
+
+# Clearly labelled sample building data until Member 1 provides actual dataset outputs.
+SAMPLE_BUILDINGS: list[str] = ["B1", "B2", "B3", "B4", "B5"]
+
+FORECAST_CSV_PATH: Path = Path("data/forecast.csv")
+REQUIRED_FORECAST_COLUMNS = {"timestamp", "building_id", "actual_kwh", "predicted_kwh"}
+METRICS_JSON_PATH: Path = Path("data/metrics.json")
+SOURCE_JSON_PATH: Path = Path("data/source.json")
+REQUIRED_METRICS_FIELDS = ("mape", "baseline_mape")
+
+# Clearly labelled internal sample forecast data used when data/forecast.csv is absent.
+# Includes historical records (with actual_kwh) and future records (actual_kwh = None).
+SAMPLE_FORECAST_DATA: dict[str, list[dict[str, object]]] = {
+    "B1": [
+        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 28.4, "predicted_kwh": 27.9},
+        {"timestamp": "2026-12-17T09:00:00", "actual_kwh": 31.0, "predicted_kwh": 30.5},
+        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 32.5},
+        {"timestamp": "2026-12-18T11:00:00", "actual_kwh": None, "predicted_kwh": 34.1},
+    ],
+    "B2": [
+        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 41.2, "predicted_kwh": 40.8},
+        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 43.0},
+    ],
+    "B3": [
+        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 19.5, "predicted_kwh": 20.1},
+        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 21.4},
+    ],
+    "B4": [
+        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 52.0, "predicted_kwh": 51.3},
+        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 54.6},
+    ],
+    "B5": [
+        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 24.7, "predicted_kwh": 25.0},
+        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 26.2},
+    ],
+}
+
+
+class RootStatusResponse(BaseModel):
+    """Response schema for the root health/status endpoint."""
+
+    project: str = Field(..., example="ENERGIX AI")
+    role: str = Field(..., example="API + Recommendations")
+    status: str = Field(..., example="running")
+
+
+class BuildingsResponse(BaseModel):
+    """Response schema for the buildings listing endpoint."""
+
+    buildings: list[str] = Field(
+        ...,
+        description="List of available building identifiers.",
+        example=["B1", "B2", "B3", "B4", "B5"],
+    )
+    data_source: str = Field(
+        ...,
+        description="Label indicating whether the returned data is sample or live.",
+        example="sample",
+    )
+
+
+class ForecastPoint(BaseModel):
+    """Response schema for a single energy forecast time-series point."""
+
+    timestamp: str = Field(..., example="2026-12-18T10:00:00")
+    actual_kwh: float | None = Field(
+        None,
+        description="Measured energy consumption in kWh; null for future timestamps.",
+        example=None,
+    )
+    predicted_kwh: float = Field(
+        ...,
+        description="Forecasted energy consumption in kWh.",
+        example=32.5,
+    )
+
+
+class MetricsResponse(BaseModel):
+    """Response schema for Member 1 forecasting model evaluation metrics.
+
+    Both ``mape`` and ``baseline_mape`` are percentages (not fractions) produced by
+    Member 1's evaluation pipeline and are never fabricated by the API.
+    """
+
+    mape: float = Field(
+        ...,
+        ge=0.0,
+        description=(
+            "Primary forecasting pipeline Mean Absolute Percentage Error (MAPE) "
+            "expressed as a percentage (e.g., 8.5 means 8.5%)."
+        ),
+        example=8.5,
+    )
+    baseline_mape: float = Field(
+        ...,
+        ge=0.0,
+        description=(
+            "Weekly seasonal baseline Mean Absolute Percentage Error (MAPE) "
+            "expressed as a percentage (e.g., 15.2 means 15.2%)."
+        ),
+        example=15.2,
+    )
+
+
+class ErrorResponse(BaseModel):
+    """Standard error response schema."""
+
+    detail: str
+
+
+app = FastAPI(
+    title="ENERGIX AI API",
+    description="AI-Based Energy Consumption Forecasting and Optimization Platform (API + Recommendations).",
+    version="0.1.0",
+)
+
+# Configure CORS to allow requests from the Streamlit dashboard.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+        "*",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    """Handle FastAPI HTTP exceptions with a consistent JSON structure."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=ErrorResponse(detail=str(exc.detail)).model_dump(),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Catch-all handler for unexpected server errors."""
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content=ErrorResponse(detail="Internal server error.").model_dump(),
+    )
+
+
+@app.get(
+    "/",
+    response_model=RootStatusResponse,
+    summary="Service status",
+    tags=["Status"],
+)
+def read_root() -> RootStatusResponse:
+    """Return basic service metadata and running status for ENERGIX AI."""
+    return RootStatusResponse(
+        project="ENERGIX AI",
+        role="API + Recommendations",
+        status="running",
+    )
+
+
+@app.get(
+    "/buildings",
+    response_model=BuildingsResponse,
+    summary="List available buildings",
+    tags=["Buildings"],
+    responses={404: {"model": ErrorResponse, "description": "No buildings found"}},
+)
+def get_buildings() -> BuildingsResponse:
+    """Return the list of available building IDs (currently sample data)."""
+    if not SAMPLE_BUILDINGS:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No buildings available.",
+        )
+    return BuildingsResponse(
+        buildings=SAMPLE_BUILDINGS,
+        data_source="sample",
+    )
+
+
+def _load_forecast_dataframe(csv_path: Path) -> pd.DataFrame:
+    """Read and validate forecast CSV data from disk."""
+    try:
+        df = pd.read_csv(csv_path)
+    except pd.errors.EmptyDataError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Forecast CSV '{csv_path}' is empty.",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to parse forecast CSV '{csv_path}': {exc}",
+        ) from exc
+
+    missing_cols = sorted(REQUIRED_FORECAST_COLUMNS - set(df.columns))
+    if missing_cols:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Forecast CSV is missing required columns: {', '.join(missing_cols)}",
+        )
+
+    return df
+
+
+def _parse_forecast_rows(df: pd.DataFrame, building_id: str) -> list[ForecastPoint]:
+    """Filter forecast DataFrame by building_id, validate numerics, and convert to ForecastPoint list."""
+    filtered = df[df["building_id"].astype(str).str.strip() == building_id].copy()
+    if filtered.empty:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Building '{building_id}' not found in forecast data.",
+        )
+
+    if filtered["timestamp"].isna().any() or (filtered["timestamp"].astype(str).str.strip() == "").any():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Forecast CSV contains empty or invalid timestamp values.",
+        )
+
+    try:
+        predicted_series = pd.to_numeric(filtered["predicted_kwh"], errors="raise")
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Forecast CSV contains non-numeric 'predicted_kwh' values.",
+        ) from exc
+
+    if predicted_series.isna().any():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Forecast CSV contains missing 'predicted_kwh' values.",
+        )
+
+    # Validate actual_kwh: allow nulls (future records), reject non-numeric strings.
+    actual_raw = filtered["actual_kwh"]
+    try:
+        actual_series = pd.to_numeric(actual_raw, errors="raise")
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Forecast CSV contains non-numeric 'actual_kwh' values.",
+        ) from exc
+
+    points: list[ForecastPoint] = []
+    for ts, actual_val, pred_val in zip(
+        filtered["timestamp"].astype(str).str.strip(),
+        actual_series,
+        predicted_series,
+    ):
+        points.append(
+            ForecastPoint(
+                timestamp=ts,
+                actual_kwh=None if pd.isna(actual_val) else float(actual_val),
+                predicted_kwh=float(pred_val),
+            )
+        )
+    return points
+
+
+@app.get(
+    "/forecast",
+    response_model=list[ForecastPoint],
+    summary="Get energy forecast for a building",
+    tags=["Forecast"],
+    responses={
+        404: {"model": ErrorResponse, "description": "Building ID not found"},
+        500: {"model": ErrorResponse, "description": "Malformed forecast CSV data"},
+    },
+)
+def get_forecast(
+    building_id: str = Query(
+        ...,
+        min_length=1,
+        description="Building identifier (e.g., B1).",
+        examples=["B1"],
+    ),
+) -> list[ForecastPoint]:
+    """Return actual and predicted energy consumption for the requested building.
+
+    Reads from ``data/forecast.csv`` when present; falls back to clearly labelled
+    internal sample data when the CSV file does not exist.
+    """
+    normalized_id = building_id.strip()
+    if not normalized_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Query parameter 'building_id' must not be empty.",
+        )
+
+    if FORECAST_CSV_PATH.exists():
+        df = _load_forecast_dataframe(FORECAST_CSV_PATH)
+        return _parse_forecast_rows(df, normalized_id)
+
+    sample_rows = SAMPLE_FORECAST_DATA.get(normalized_id)
+    if sample_rows is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Building '{normalized_id}' not found in sample forecast data.",
+        )
+
+    return [ForecastPoint(**row) for row in sample_rows]
+
+
+def _validate_metric_value(payload: dict[str, Any], field_name: str) -> float:
+    """Validate that a metric field exists and is a finite, non-negative number."""
+    if field_name not in payload:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Metrics JSON is missing required field: '{field_name}'.",
+        )
+
+    value = payload[field_name]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Metric '{field_name}' must be a numeric value.",
+        )
+
+    numeric_value = float(value)
+    if not math.isfinite(numeric_value):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Metric '{field_name}' must be a finite number.",
+        )
+
+    if numeric_value < 0.0:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Metric '{field_name}' must be non-negative.",
+        )
+
+    return numeric_value
+
+
+def _load_source_verification(source_path: Path) -> dict[str, str]:
+    """Read verification metadata from data/source.json without failing metrics lookup."""
+    if not source_path.exists():
+        logger.warning("Verification metadata file '%s' not found; treating metrics as unverified.", source_path)
+        return {
+            "metrics_verified": "false",
+            "mode": "unknown",
+            "training_status": "unknown",
+        }
+
+    try:
+        payload = json.loads(source_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Invalid source.json at '%s': %s. Treating metrics as unverified.", source_path, exc)
+        return {
+            "metrics_verified": "false",
+            "mode": "invalid_source",
+            "training_status": "unknown",
+        }
+
+    if not isinstance(payload, dict):
+        logger.warning("source.json at '%s' is not a JSON object. Treating metrics as unverified.", source_path)
+        return {
+            "metrics_verified": "false",
+            "mode": "invalid_source",
+            "training_status": "unknown",
+        }
+
+    verified_raw = payload.get("metrics_verified", False)
+    metrics_verified = verified_raw is True
+    mode = str(payload.get("mode", "unknown")).strip() or "unknown"
+    training_status = str(payload.get("training_status", "unknown")).strip() or "unknown"
+
+    if not metrics_verified:
+        logger.info(
+            "Metrics loaded with unverified status (metrics_verified=%s, mode=%s, training_status=%s).",
+            metrics_verified,
+            mode,
+            training_status,
+        )
+    elif mode.lower() in {"sample", "synthetic"}:
+        logger.info(
+            "Metrics loaded from %s data mode (metrics_verified=%s, training_status=%s).",
+            mode,
+            metrics_verified,
+            training_status,
+        )
+
+    return {
+        "metrics_verified": "true" if metrics_verified else "false",
+        "mode": mode,
+        "training_status": training_status,
+    }
+
+
+def _load_metrics_json(json_path: Path) -> MetricsResponse:
+    """Read and validate model performance metrics from a JSON file."""
+    try:
+        raw_text = json_path.read_text(encoding="utf-8")
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Malformed metrics JSON in '{json_path}': {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to read metrics JSON '{json_path}': {exc}",
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Metrics JSON must be a JSON object.",
+        )
+
+    mape = _validate_metric_value(payload, "mape")
+    baseline_mape = _validate_metric_value(payload, "baseline_mape")
+    return MetricsResponse(mape=mape, baseline_mape=baseline_mape)
+
+
+@app.get(
+    "/metrics",
+    response_model=MetricsResponse,
+    summary="Get model performance metrics",
+    tags=["Metrics"],
+    responses={
+        404: {"model": ErrorResponse, "description": "Metrics file not found"},
+        500: {"model": ErrorResponse, "description": "Malformed or invalid metrics JSON"},
+    },
+)
+def get_metrics(response: Response) -> MetricsResponse:
+    """Return Member 1's forecasting model evaluation metrics.
+
+    - ``mape``: Primary forecasting pipeline's Mean Absolute Percentage Error
+      (MAPE), expressed as a percentage (not a fraction).
+    - ``baseline_mape``: Weekly seasonal baseline's MAPE, expressed as a
+      percentage (not a fraction).
+
+    Verification metadata from ``data/source.json`` (``metrics_verified``,
+    ``mode``, and ``training_status``) is surfaced in the ``X-Metrics-Verified``,
+    ``X-Data-Mode``, and ``X-Training-Status`` response headers without altering
+    the two-key JSON response contract.
+    """
+    if not METRICS_JSON_PATH.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"Model metrics file '{METRICS_JSON_PATH}' is unavailable. "
+                "Evaluation metrics have not been generated yet."
+            ),
+        )
+
+    metrics = _load_metrics_json(METRICS_JSON_PATH)
+    verification = _load_source_verification(SOURCE_JSON_PATH)
+    response.headers["X-Metrics-Verified"] = verification["metrics_verified"]
+    response.headers["X-Data-Mode"] = verification["mode"]
+    response.headers["X-Training-Status"] = verification["training_status"]
+    return metrics
