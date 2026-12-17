@@ -98,15 +98,24 @@ def test_anomaly_acknowledge_recommendation_status_and_reports() -> None:
     assert csv_exp.status_code == 200 and "forecast_kwh" in csv_exp.text
 
 
-def test_gateway_probe_offline_fails_honestly_and_jwt_logout_revokes() -> None:
+def test_gateway_probe_offline_fails_honestly_and_jwt_logout_revokes(monkeypatch) -> None:
     tag = uuid.uuid4().hex[:8]
     headers, _ = _auth(tag)
 
-    # Probe closed port -> honest UNREACHABLE (no fake readings)
-    probe = client.post(
+    # Loopback is blocked by SSRF policy by default
+    loopback_probe = client.post(
         "/api/v1/meters/gateway-probe",
         headers=headers,
         json={"protocol": "modbus_tcp", "endpoint": "127.0.0.1:59999", "timeout_s": 0.5},
+    )
+    assert loopback_probe.status_code == 400
+
+    # Allowlisted offline LAN address -> honest UNREACHABLE (no fake readings)
+    monkeypatch.setenv("ENERGIX_GATEWAY_LAN_ALLOWLIST", "10.255.255.1/32")
+    probe = client.post(
+        "/api/v1/meters/gateway-probe",
+        headers=headers,
+        json={"protocol": "modbus_tcp", "endpoint": "10.255.255.1:59999", "timeout_s": 0.2},
     )
     assert probe.status_code == 200
     assert probe.json()["reachable"] is False
