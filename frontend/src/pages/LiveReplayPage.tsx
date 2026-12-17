@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pause, Play, RotateCcw, SkipForward, SquareActivity } from "lucide-react";
 import { api } from "../lib/api";
+import { KpiCard, PageHeader } from "../components/ui/Primitives";
 
 export default function LiveReplayPage() {
   const [liveStatus, setLiveStatus] = useState<Record<string, unknown> | null>(null);
@@ -53,31 +54,51 @@ export default function LiveReplayPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader
+        eyebrow="OPERATIONS & SIMULATION"
+        title="Live Telemetry & Simulation Replay"
+        subtitle="Monitor live ingestion freshness or step through December 2017 BDG2 replay isolated from live meters."
+      />
+
       {(msg || err) && (
-        <div role={err ? "alert" : "status"} className={`rounded-2xl border px-4 py-3 text-xs ${err ? "border-amber/40 bg-amber/10 text-amber" : "border-glow/40 bg-glow/10 text-glow"}`}>
+        <div role={err ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-xs ${err ? "border-amber/40 bg-amber/10 text-amber" : "border-glow/40 bg-glow/10 text-glow"}`}>
           {err || msg}
         </div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="glass-panel rounded-3xl p-5 space-y-3">
+        <section aria-label="Live Mode Freshness" className="glass-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <SquareActivity className="size-4 text-glow" />
-              <h2 className="text-base font-semibold">Live Mode Freshness & Telemetry</h2>
+              <SquareActivity className="size-4 text-glow" aria-hidden="true" />
+              <h2 className="text-base font-semibold">Live Mode Freshness &amp; Telemetry</h2>
             </div>
             <span className="rounded-full border border-hairline px-2.5 py-0.5 text-[11px] uppercase text-muted-foreground">LIVE OPERATIONS</span>
           </div>
           {liveStatus ? (
-            <pre className="max-h-60 overflow-auto rounded-2xl border border-hairline bg-background p-3 font-mono text-[11px] text-muted-foreground">
-              {JSON.stringify(liveStatus, null, 2)}
-            </pre>
+            <div className="space-y-3">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <KpiCard label="Mode Status" value={String(liveStatus.status ?? liveStatus.mode ?? "idle")} tone="glow" />
+                <KpiCard
+                  label="Latest Observation (UTC)"
+                  value={String(liveStatus.latest_reading_utc ?? liveStatus.data_as_of_utc ?? "None")}
+                />
+              </div>
+              <details className="rounded-xl border border-hairline bg-background/60 p-3 text-xs">
+                <summary className="cursor-pointer font-mono text-[11px] text-muted-foreground hover:text-foreground">
+                  Developer View — Live Status JSON
+                </summary>
+                <pre className="mt-2 max-h-48 overflow-auto font-mono text-[11px] text-muted-foreground">
+                  {JSON.stringify(liveStatus, null, 2)}
+                </pre>
+              </details>
+            </div>
           ) : (
-            <p className="text-xs text-muted-foreground">Loading live status…</p>
+            <p role="status" className="text-xs text-muted-foreground">Loading live status…</p>
           )}
-        </div>
+        </section>
 
-        <div className="glass-panel rounded-3xl p-5 space-y-4">
+        <section aria-label="Simulation Replay Controller" className="glass-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold">Simulation Replay Controller (December 2017 BDG2)</h2>
@@ -88,7 +109,7 @@ export default function LiveReplayPage() {
 
           <div className="grid gap-2 sm:grid-cols-2 text-xs">
             <label className="space-y-1">
-              <span>Server / Replay X-API-Key (if configured)</span>
+              <span className="text-muted-foreground">Server / Replay X-API-Key (if configured)</span>
               <input
                 type="password"
                 placeholder="ENERGIX_API_KEY"
@@ -98,7 +119,7 @@ export default function LiveReplayPage() {
               />
             </label>
             <label className="space-y-1">
-              <span>Step Increment (hours)</span>
+              <span className="text-muted-foreground">Step Increment (hours)</span>
               <input
                 type="number"
                 min="1"
@@ -111,40 +132,63 @@ export default function LiveReplayPage() {
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            <button type="button" onClick={() => triggerReplay("start")} className="inline-flex items-center gap-1 rounded-xl bg-glow px-3 py-2 font-semibold text-black">
-              <Play className="size-3.5" /> Start Replay
+            <button type="button" onClick={() => void triggerReplay("start")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-glow px-3 py-2 font-semibold text-black">
+              <Play className="size-3.5" aria-hidden="true" /> Start Replay
             </button>
-            <button type="button" onClick={() => triggerReplay("pause")} className="inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
-              <Pause className="size-3.5" /> Pause
+            <button type="button" onClick={() => void triggerReplay("pause")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
+              <Pause className="size-3.5" aria-hidden="true" /> Pause
             </button>
-            <button type="button" onClick={() => triggerReplay("step")} className="inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
-              <SkipForward className="size-3.5" /> Step +{hoursStep}h
+            <button type="button" onClick={() => void triggerReplay("step")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
+              <SkipForward className="size-3.5" aria-hidden="true" /> Step +{hoursStep}h
             </button>
-            <button type="button" onClick={() => triggerReplay("reset")} className="inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
-              <RotateCcw className="size-3.5" /> Reset Replay
+            <button type="button" onClick={() => void triggerReplay("reset")} className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline px-3 py-2">
+              <RotateCcw className="size-3.5" aria-hidden="true" /> Reset Replay
             </button>
           </div>
 
           {replayStatus && (
-            <div className="rounded-2xl border border-hairline bg-card/70 p-3 text-xs space-y-1">
+            <div className="rounded-xl border border-hairline bg-surface/70 p-3 text-xs space-y-1">
               <div>
-                State: <strong>{String(replayStatus.playback_state)}</strong> · Clock: <span className="font-mono">{String(replayStatus.simulated_time_utc)}</span>
+                State: <strong>{String(replayStatus.playback_state)}</strong> · Clock:{" "}
+                <span className="font-mono">{String(replayStatus.simulated_time_utc)}</span>
               </div>
               <div className="text-muted-foreground">
                 Progress: {String(replayStatus.hours_replayed)} / {String(replayStatus.total_hours)} hours
               </div>
             </div>
           )}
-        </div>
+        </section>
       </div>
 
       {rolling && (
-        <div className="glass-panel rounded-3xl p-5 space-y-2">
-          <h3 className="text-sm font-semibold">Rolling Replay Accuracy (Matched Observations Only)</h3>
-          <pre className="max-h-56 overflow-auto rounded-2xl border border-hairline bg-background p-3 font-mono text-[11px] text-muted-foreground">
-            {JSON.stringify(rolling, null, 2)}
-          </pre>
-        </div>
+        <section aria-label="Rolling Replay Accuracy" className="glass-panel rounded-2xl p-5 space-y-4">
+          <h2 className="text-sm font-semibold">Rolling Replay Accuracy (Matched Observations Only)</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard label="Matched Points" value={String(rolling.matched_points ?? "—")} />
+            <KpiCard
+              label="Primary MAPE"
+              value={rolling.lightgbm_mape !== undefined ? `${Number(rolling.lightgbm_mape).toFixed(2)}%` : "—"}
+              tone="glow"
+            />
+            <KpiCard
+              label="Baseline MAPE"
+              value={rolling.baseline_mape !== undefined ? `${Number(rolling.baseline_mape).toFixed(2)}%` : "—"}
+            />
+            <KpiCard
+              label="Evaluation Mode"
+              value={String(rolling.mode ?? "replay")}
+              tone="forecast"
+            />
+          </div>
+          <details className="rounded-xl border border-hairline bg-background/60 p-3 text-xs">
+            <summary className="cursor-pointer font-mono text-[11px] text-muted-foreground hover:text-foreground">
+              Developer View — Raw Rolling Metrics JSON
+            </summary>
+            <pre className="mt-2 max-h-48 overflow-auto font-mono text-[11px] text-muted-foreground">
+              {JSON.stringify(rolling, null, 2)}
+            </pre>
+          </details>
+        </section>
       )}
     </div>
   );

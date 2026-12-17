@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Settings } from "lucide-react";
 import { AuthSession, V1Building, api } from "../lib/api";
+import { PageHeader } from "../components/ui/Primitives";
 
 export interface SettingsPageProps {
   token: string;
@@ -24,16 +25,22 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
 
   return (
     <div className="space-y-6">
+      <PageHeader
+        eyebrow="CONFIGURATION"
+        title="Tariff, Carbon & Organization Settings"
+        subtitle="Manage explicit tariff assumptions per facility and issue org-scoped machine API keys."
+      />
+
       {(msg || err) && (
-        <div role={err ? "alert" : "status"} className={`rounded-2xl border px-4 py-3 text-xs ${err ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-glow/40 bg-glow/10 text-glow"}`}>
+        <div role={err ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-xs ${err ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-glow/40 bg-glow/10 text-glow"}`}>
           {err || msg}
         </div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="glass-panel rounded-3xl p-5 space-y-4">
+        <section aria-label="Tariff and Carbon Emissions Configuration" className="glass-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Settings className="size-4 text-glow" />
+            <Settings className="size-4 text-glow" aria-hidden="true" />
             <h2 className="text-base font-semibold">Tariff &amp; Carbon Emissions Configuration</h2>
           </div>
           <p className="text-xs text-muted-foreground">
@@ -70,7 +77,7 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
               </select>
             </label>
             <label className="space-y-1">
-              <span>Currency</span>
+              <span>Currency (ISO Code)</span>
               <input value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-xl border border-hairline bg-background px-3 py-2" />
             </label>
             <label className="space-y-1">
@@ -93,21 +100,28 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
                 </label>
               </>
             )}
-            <button type="submit" className="sm:col-span-2 rounded-xl bg-glow px-4 py-2 font-semibold text-black hover:opacity-90">
+            <button type="submit" className="min-h-[38px] sm:col-span-2 rounded-xl bg-glow px-4 py-2 font-semibold text-black hover:opacity-90">
               Save Tariff Schedule
             </button>
           </form>
           <div className="text-[11px] text-muted-foreground">Active saved tariff rules: {tariffs.length}</div>
-        </div>
+        </section>
 
-        <div className="glass-panel rounded-3xl p-5 space-y-4">
-          <h3 className="text-sm font-semibold">Organization Profile &amp; Meter API Keys</h3>
-          <div className="rounded-2xl border border-hairline bg-card/70 p-3 text-xs space-y-1">
+        <section aria-label="Organization Profile and API Keys" className="glass-panel rounded-2xl p-5 space-y-4">
+          <h2 className="text-sm font-semibold">Organization Profile &amp; Meter API Keys</h2>
+          <div className="rounded-xl border border-hairline bg-surface/70 p-3 text-xs space-y-1">
             <div>User: <strong>{user.full_name}</strong> ({user.email})</div>
             <div className="text-muted-foreground">Organization ID: {user.org_id} · Role: {user.role}</div>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs">
-            <input value={keyName} onChange={(e) => setKeyName(e.target.value)} className="flex-1 rounded-xl border border-hairline bg-background px-3 py-2" />
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end text-xs">
+            <label className="space-y-1">
+              <span className="text-muted-foreground">API Key Label</span>
+              <input
+                value={keyName}
+                onChange={(e) => setKeyName(e.target.value)}
+                className="w-full rounded-xl border border-hairline bg-background px-3 py-2"
+              />
+            </label>
             <button
               type="button"
               onClick={async () => {
@@ -120,17 +134,17 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
                   setErr((e as Error).message);
                 }
               }}
-              className="rounded-xl border border-hairline px-3.5 py-2 hover:border-glow/40"
+              className="min-h-[38px] rounded-xl border border-hairline px-3.5 py-2 hover:border-glow/40"
             >
               Generate Org API Key
             </button>
           </div>
           {generatedKey && (
-            <div className="rounded-xl border border-glow/40 bg-glow/10 p-3 font-mono text-xs break-all text-glow">
+            <div role="status" className="rounded-xl border border-glow/40 bg-glow/10 p-3 font-mono text-xs break-all text-glow">
               {generatedKey}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

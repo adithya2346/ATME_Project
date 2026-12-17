@@ -33,3 +33,7 @@
 ## Stage 4 — Design System & Application Shell
 - `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`10 files, 30 passed in 20.97s`), `npm run build` (`7.29s`).
 - Added calm graphite/botanical design tokens (`index.css`, `tailwind.config.js`), removed heavy glassmorphism/decorative stars (`EnergixBrand.tsx`), added shared `PageHeader`/`KpiCard`/`EmptyState` primitives, and wrapped workspace in responsive `AppShell.tsx` (skip link, collapsible sidebar, mobile dialog drawer, breadcrumbs, active facility selector, connectivity pill).
+
+## Stage 5 — Pages, WCAG 2.2 AA Accessibility & Chart Integrity (`F-03`..`F-10`, `F-12`)
+- `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`12 files, 35 passed in 28.19s`, adding `FormattingAndCharts.test.tsx` & `PagesAccessibility.test.tsx`), `npm run build` (`5.07s`), `npm audit --omit=dev` (`found 0 vulnerabilities`).
+- `.\model\.venv\Scripts\python.exe -m pytest tests/test_energy_analyze_pipeline.py -q`: `3 passed in 7.34s`.
