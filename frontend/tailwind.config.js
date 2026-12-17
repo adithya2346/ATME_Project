@@ -13,6 +13,7 @@ export default {
         surface: "var(--surface)",
         brand: "var(--brand)",
         glow: "var(--glow)",
+        forecast: "var(--forecast)",
         signal: "var(--signal)",
         amber: "var(--signal)",
         hairline: "var(--hairline)",

@@ -29,3 +29,7 @@
 - `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`10 files, 30 passed in 22.22s`, adding `NetworkResilience.test.tsx`), `npm run build` (`5.04s`).
 - `.\model\.venv\Scripts\python.exe -m pytest tests/test_core_journey_e2e.py -q`: `1 passed in 8.09s`.
 - Verified: `useWorkspaceData` uses `Promise.allSettled` (preventing secondary endpoint failures from hiding buildings), aborts stale `getReadings`/building fetches on rapid switch, handles `401` expiry safely, retries only idempotent `GET` on `502/503/504`/network error, and fixes double-fetch on initial building selection (`selectedBidRef`).
+
+## Stage 4 — Design System & Application Shell
+- `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`10 files, 30 passed in 20.97s`), `npm run build` (`7.29s`).
+- Added calm graphite/botanical design tokens (`index.css`, `tailwind.config.js`), removed heavy glassmorphism/decorative stars (`EnergixBrand.tsx`), added shared `PageHeader`/`KpiCard`/`EmptyState` primitives, and wrapped workspace in responsive `AppShell.tsx` (skip link, collapsible sidebar, mobile dialog drawer, breadcrumbs, active facility selector, connectivity pill).

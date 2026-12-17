@@ -1,13 +1,14 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Compass, Loader2, LogOut, RefreshCw, ShieldAlert } from "lucide-react";
+import { Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import { type AuthSession, api } from "./lib/api";
-import { ALL_NAV, type PageKey } from "./lib/navigation";
+import { type PageKey } from "./lib/navigation";
 import { pushRoute, readCurrentRoute } from "./lib/router";
 import { scrubLegacySessionStorage, sessionFromMe } from "./lib/session";
 import { useWorkspaceData } from "./hooks/useWorkspaceData";
+import { AppShell } from "./components/AppShell";
 import { AuthScreen } from "./components/AuthScreen";
-import { Backdrop, LogoMark, StatusBadge } from "./components/EnergixBrand";
+import { Backdrop } from "./components/EnergixBrand";
 import OnboardingWizard from "./components/OnboardingWizard";
 import { RootErrorBoundary } from "./components/RootErrorBoundary";
 import { LocationWeatherProvider } from "./context/LocationWeatherContext";
@@ -165,81 +166,23 @@ function Workspace({
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground relative">
-      <Backdrop />
-      <header className="sticky top-0 z-20 border-b border-hairline bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <LogoMark />
-            <div>
-              <span className="text-sm font-semibold tracking-tight">ENERGIX AI 4.0</span>
-              <span className="ml-2 text-xs text-muted-foreground hidden sm:inline">
-                · {session.user.full_name} ({session.user.role})
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {ws.buildings.length > 0 && (
-              <select
-                aria-label="Active facility"
-                value={selectedBid}
-                onChange={(e) => {
-                  const nextBid = e.target.value;
-                  setSelectedBid(nextBid);
-                  pushRoute(page, { buildingId: nextBid, jobId: energyJobId });
-                }}
-                className="rounded-xl border border-hairline bg-card px-3 py-1.5 text-xs"
-              >
-                {ws.buildings.map((b) => (
-                  <option key={b.building_id} value={b.building_id}>
-                    {b.display_name} ({b.building_category})
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowOnboarding((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-hairline px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <Compass className="size-3.5" aria-hidden="true" /> Guide
-            </button>
-            <StatusBadge
-              tone={ws.dbStatus.startsWith("postgresql: ok") ? "glow" : "signal"}
-              label={ws.dbStatus.startsWith("postgresql: ok") ? "PostgreSQL" : "Offline"}
-            />
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              aria-label="Sign out"
-              className="inline-flex items-center gap-1 rounded-xl border border-hairline px-2.5 py-1.5 text-xs hover:border-destructive/40"
-            >
-              <LogOut className="size-3.5" aria-hidden="true" /> Sign Out
-            </button>
-          </div>
-        </div>
-
-        <nav aria-label="Primary navigation" className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-4 pb-3">
-          {ALL_NAV.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              aria-current={page === item.key && !invalidRouteNotice ? "page" : undefined}
-              onClick={() => navigate(item.key)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition ${
-                page === item.key && !invalidRouteNotice
-                  ? "bg-glow/15 text-glow border border-glow/40 font-semibold"
-                  : "border border-transparent text-muted-foreground hover:text-foreground hover:bg-card"
-              }`}
-            >
-              {item.icon} {item.label}
-            </button>
-          ))}
-        </nav>
-      </header>
-
-      <main id="main-content" className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+    <AppShell
+      session={session}
+      page={page}
+      invalidRouteNotice={invalidRouteNotice}
+      buildings={ws.buildings}
+      selectedBid={selectedBid}
+      selectedBuilding={selectedBuilding}
+      dbStatus={ws.dbStatus}
+      showOnboarding={showOnboarding}
+      onSelectBuilding={(nextBid) => {
+        setSelectedBid(nextBid);
+        pushRoute(page, { buildingId: nextBid, jobId: energyJobId });
+      }}
+      onNavigate={(nextPage) => navigate(nextPage)}
+      onToggleOnboarding={() => setShowOnboarding((v) => !v)}
+      onLogout={() => void handleLogout()}
+    >
         {ws.globalError && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-3 text-xs text-amber">
             <span className="flex items-center gap-2">
@@ -392,7 +335,6 @@ function Workspace({
             />
           )}
         </Suspense>
-      </main>
-    </div>
+    </AppShell>
   );
 }

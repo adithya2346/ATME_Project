@@ -5,23 +5,33 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ENERGIX AI dark botanical precision palette inspired by energix-insight-dashboard */
+/* ENERGIX AI calm graphite & dark botanical design system */
 :root {
   color-scheme: dark;
-  --radius: 0.875rem;
-  --background: oklch(0.155 0.01 165); /* #080D0B */
-  --surface: oklch(0.245 0.035 165); /* #10251D */
-  --brand: oklch(0.565 0.115 163); /* #168B65 */
-  --glow: oklch(0.735 0.115 172); /* #42BFA0 */
-  --signal: oklch(0.79 0.12 75); /* #E6AD58 */
-  --foreground: oklch(0.965 0.006 110); /* #F4F5F0 */
-  --hairline: oklch(0.965 0.006 110 / 9%);
+  --radius: 0.75rem;
+  --background: oklch(0.145 0.008 165); /* #080C0A graphite-botanical canvas */
+  --surface: oklch(0.205 0.02 165);    /* #101B16 elevated surface */
+  --brand: oklch(0.565 0.115 163);     /* #168B65 botanical emerald */
+  --glow: oklch(0.735 0.115 172);      /* #42BFA0 efficiency emerald */
+  --signal: oklch(0.79 0.12 75);       /* #E6AD58 warning amber */
+  --forecast: oklch(0.74 0.11 230);    /* #5BB5F0 forecast cyan-blue */
+  --foreground: oklch(0.965 0.006 110);
+  --hairline: oklch(0.965 0.006 110 / 11%);
 
-  --card: oklch(0.19 0.02 165);
-  --popover: oklch(0.185 0.018 165);
-  --muted: oklch(0.22 0.022 165);
-  --muted-foreground: oklch(0.74 0.028 165);
-  --destructive: oklch(0.704 0.191 22.216);
+  --card: oklch(0.178 0.013 165);
+  --popover: oklch(0.165 0.012 165);
+  --muted: oklch(0.21 0.015 165);
+  --muted-foreground: oklch(0.76 0.022 165);
+  --destructive: oklch(0.68 0.18 22);
+
+  /* Chart & spacing scale tokens */
+  --chart-actual: var(--glow);
+  --chart-forecast: var(--forecast);
+  --chart-baseline: var(--muted-foreground);
+  --chart-grid: oklch(0.965 0.006 110 / 8%);
+  --space-panel: 1.25rem;
+  --shadow-panel: 0 1px 2px oklch(0 0 0 / 35%);
+  --motion-fast: 150ms;
 }
 
 @layer base {
@@ -38,64 +48,33 @@
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--glow);
+    outline-offset: 2px;
+  }
 }
 
 .glass-panel {
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--surface) 62%, var(--background)) 0%,
-    color-mix(in oklab, var(--background) 94%, transparent) 55%
-  );
-  backdrop-filter: blur(16px);
+  background: var(--card);
   border: 1px solid var(--hairline);
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklab, var(--foreground) 16%, transparent),
-    inset 0 40px 60px -50px color-mix(in oklab, var(--glow) 30%, transparent),
-    0 32px 72px -36px oklch(0 0 0 / 85%);
+  box-shadow: var(--shadow-panel);
 }
 
 .glass-pill {
-  background: color-mix(in oklab, var(--surface) 55%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--surface);
   border: 1px solid var(--hairline);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent);
 }
 
 .app-grid {
   background-image:
-    linear-gradient(to right, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px);
-  background-size: 72px 72px;
-  mask-image: radial-gradient(ellipse 85% 75% at 50% 25%, black 20%, transparent 78%);
-}
-
-@keyframes breathe {
-  0%,
-  100% {
-    opacity: 0.72;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes page-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.animate-breathe {
-  animation: breathe 9s ease-in-out infinite;
-}
-
-.page-enter {
-  animation: page-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 3%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 3%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
 }
 
 @media (prefers-reduced-motion: reduce) {
