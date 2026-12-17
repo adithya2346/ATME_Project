@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArrowUpRight,
   BarChart3,
   Building2,
   Cpu,
@@ -15,7 +16,6 @@ import {
   Zap,
 } from "lucide-react";
 import {
-  API_BASE_URL,
   AnomalyItem,
   AuthSession,
   ForecastResponse,
@@ -24,7 +24,14 @@ import {
   V1Building,
   api,
 } from "./lib/api";
-import { SvgLineChart } from "./components/SvgLineChart";
+import {
+  Backdrop,
+  Eyebrow,
+  HeroFigure,
+  LogoMark,
+  StatusBadge,
+} from "./components/EnergixBrand";
+import { ChartPoint, RechartsEnergyChart } from "./components/RechartsEnergyChart";
 
 type PageKey =
   | "overview"
@@ -40,18 +47,43 @@ type PageKey =
   | "settings";
 
 const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: React.ReactNode }> = [
-  { key: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
-  { key: "buildings", label: "Buildings", icon: <Building2 className="h-4 w-4" /> },
-  { key: "forecasting", label: "Forecasting", icon: <BarChart3 className="h-4 w-4" /> },
-  { key: "personalization", label: "Personalization", icon: <Sparkles className="h-4 w-4" /> },
-  { key: "industrial", label: "Industrial Analytics", icon: <Factory className="h-4 w-4" /> },
-  { key: "appliances", label: "Appliance Intelligence", icon: <Cpu className="h-4 w-4" /> },
-  { key: "anomalies", label: "Anomalies", icon: <AlertTriangle className="h-4 w-4" /> },
-  { key: "optimization", label: "Optimization", icon: <Zap className="h-4 w-4" /> },
-  { key: "meters", label: "Meter Management", icon: <Gauge className="h-4 w-4" /> },
-  { key: "models", label: "Datasets & Models", icon: <Database className="h-4 w-4" /> },
-  { key: "settings", label: "Settings", icon: <Settings className="h-4 w-4" /> },
+  { key: "overview", label: "Overview", icon: <LayoutDashboard className="size-3.5" /> },
+  { key: "forecasting", label: "Energy Forecast", icon: <BarChart3 className="size-3.5" /> },
+  { key: "optimization", label: "Recommendations", icon: <Zap className="size-3.5" /> },
+  { key: "appliances", label: "Circuit NILM", icon: <Cpu className="size-3.5" /> },
+  { key: "buildings", label: "Buildings", icon: <Building2 className="size-3.5" /> },
+  { key: "personalization", label: "Personalization", icon: <Sparkles className="size-3.5" /> },
+  { key: "industrial", label: "Industrial", icon: <Factory className="size-3.5" /> },
+  { key: "anomalies", label: "Anomalies", icon: <AlertTriangle className="size-3.5" /> },
+  { key: "meters", label: "Meters & CSV", icon: <Gauge className="size-3.5" /> },
+  { key: "models", label: "Model & Data", icon: <Database className="size-3.5" /> },
+  { key: "settings", label: "Settings", icon: <Settings className="size-3.5" /> },
 ];
+
+function MapeComparisonBar({
+  label,
+  value,
+  max,
+  tone,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  tone: "model" | "baseline";
+}) {
+  return (
+    <div className="grid grid-cols-[8rem_minmax(0,1fr)_auto] items-center gap-3 text-sm">
+      <span className={tone === "model" ? "text-foreground" : "text-muted-foreground"}>{label}</span>
+      <span className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
+        <span
+          className={`block h-full rounded-full ${tone === "model" ? "bg-glow" : "bg-muted-foreground/60"}`}
+          style={{ width: `${Math.min(100, (value / Math.max(max, 1)) * 100)}%` }}
+        />
+      </span>
+      <span className="font-mono text-xs font-medium tabular-nums text-foreground">{value.toFixed(3)}%</span>
+    </div>
+  );
+}
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(() => {
@@ -71,7 +103,7 @@ export default function App() {
   const [buildings, setBuildings] = useState<V1Building[]>([]);
   const [selectedBid, setSelectedBid] = useState<string>("");
 
-  // Live building telemetry & analytics states
+  // Live backend data states
   const [readings, setReadings] = useState<ReadingPoint[]>([]);
   const [forecast, setForecast] = useState<ForecastResponse | null>(null);
   const [forecastMsg, setForecastMsg] = useState<string | null>(null);
@@ -105,6 +137,12 @@ export default function App() {
   const [csvIsTest, setCsvIsTest] = useState(true);
   const [opFeedback, setOpFeedback] = useState<string | null>(null);
   const [generatedKey, setGeneratedKey] = useState<string | null>(null);
+
+  const handleLogout = () => {
+    localStorage.removeItem("energix_session");
+    setSession(null);
+    setBuildings([]);
+  };
 
   const checkHealthAndPublic = async () => {
     try {
@@ -185,243 +223,347 @@ export default function App() {
         authMode === "login"
           ? await api.login(email, password)
           : await api.register({ email, password, full_name: fullName, organization_name: orgName });
-      const nextSession: AuthSession = { token: res.access_token, user: res.user };
-      localStorage.setItem("energix_session", JSON.stringify(nextSession));
-      setSession(nextSession);
+      const sess: AuthSession = { token: res.access_token, user: res.user };
+      localStorage.setItem("energix_session", JSON.stringify(sess));
+      setSession(sess);
     } catch (err) {
       setAuthError((err as Error).message);
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("energix_session");
-    setSession(null);
-    setBuildings([]);
-    setSelectedBid("");
-  };
-
   const selectedBuilding = buildings.find((b) => b.building_id === selectedBid) || null;
+
+  // Merge recorded telemetry seamlessly into predicted day-ahead horizon for the Lovable ComposedChart
+  const combinedSeries: ChartPoint[] = [
+    ...readings.map((r) => ({ t: r.timestamp_utc, actual: r.energy_kwh, forecast: null })),
+    ...(forecast?.points.map((p) => ({ t: p.timestamp_local || p.timestamp_utc, actual: null, forecast: p.predicted_kwh })) ?? []),
+  ];
+  const expectedForecastKwh =
+    forecast && forecast.points.length
+      ? forecast.points.reduce((acc, p) => acc + p.predicted_kwh, 0).toFixed(1)
+      : "—";
+  const peakPoint =
+    forecast && forecast.points.length
+      ? forecast.points.reduce((best, cur) => (cur.predicted_kwh > best.predicted_kwh ? cur : best), forecast.points[0])
+      : null;
+
+  const inputCls =
+    "w-full rounded-xl border border-hairline bg-background/70 px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-glow focus:outline-none";
 
   if (!session) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-6">
-        <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-2 mb-1">
-            <Cpu className="h-5 w-5 text-blue-700" />
-            <h1 className="text-lg font-semibold text-slate-900">ENERGIX AI 3.0</h1>
-          </div>
-          <p className="text-xs text-slate-600 mb-4">
-            Universal Energy Forecasting & Appliance Intelligence Platform (React UI connected to FastAPI + PostgreSQL)
-          </p>
-
-          <div className="mb-4 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-            Backend ({API_BASE_URL}): <span className="font-semibold">{dbStatus}</span>
-            {globalError && <p className="mt-1 text-red-700">{globalError}</p>}
+      <div className="relative min-h-screen flex items-center justify-center p-4">
+        <Backdrop />
+        <div className="glass-panel page-enter w-full max-w-md rounded-3xl p-7">
+          <div className="flex items-center gap-3 mb-5">
+            <LogoMark className="size-8" />
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight text-foreground">
+                ENERGIX <span className="text-glow">AI</span>
+              </h1>
+              <Eyebrow>Universal Energy &amp; Circuit Intelligence</Eyebrow>
+            </div>
           </div>
 
-          <div className="flex gap-2 mb-4 border-b border-slate-200 pb-2">
+          <div className="mb-5 flex gap-2 border-b border-hairline pb-3">
             <button
               type="button"
               onClick={() => setAuthMode("login")}
-              className={`px-3 py-1.5 text-sm font-medium rounded ${authMode === "login" ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+                authMode === "login" ? "glass-pill text-foreground border-glow/40" : "text-muted-foreground hover:text-foreground"
+              }`}
             >
-              Sign in
+              Sign In
             </button>
             <button
               type="button"
               onClick={() => setAuthMode("register")}
-              className={`px-3 py-1.5 text-sm font-medium rounded ${authMode === "register" ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+                authMode === "register" ? "glass-pill text-foreground border-glow/40" : "text-muted-foreground hover:text-foreground"
+              }`}
             >
               Register Organization
             </button>
           </div>
 
-          <form onSubmit={handleAuthSubmit} className="space-y-3">
+          {authError && (
+            <div className="mb-4 rounded-xl border border-destructive/40 bg-destructive/15 px-3.5 py-2.5 text-xs text-destructive">
+              {authError}
+            </div>
+          )}
+
+          <form onSubmit={handleAuthSubmit} className="space-y-3.5">
             {authMode === "register" && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
-                  <input
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-3 py-1.5 text-sm"
-                    placeholder="Deekshith"
-                  />
+                  <Eyebrow className="mb-1">Full Name</Eyebrow>
+                  <input className={inputCls} value={fullName} onChange={(e) => setFullName(e.target.value)} required />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Organization Name</label>
-                  <input
-                    required
-                    value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-3 py-1.5 text-sm"
-                    placeholder="ATME Energy Lab"
-                  />
+                  <Eyebrow className="mb-1">Organization Name</Eyebrow>
+                  <input className={inputCls} value={orgName} onChange={(e) => setOrgName(e.target.value)} required />
                 </div>
               </>
             )}
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Email</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded border border-slate-300 px-3 py-1.5 text-sm"
-                placeholder="engineer@example.com"
-              />
+              <Eyebrow className="mb-1">Email</Eyebrow>
+              <input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded border border-slate-300 px-3 py-1.5 text-sm"
-              />
+              <Eyebrow className="mb-1">Password</Eyebrow>
+              <input type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
             </div>
-            {authError && (
-              <div className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700">{authError}</div>
-            )}
             <button
               type="submit"
-              className="w-full rounded bg-blue-700 py-2 text-sm font-medium text-white hover:bg-blue-800"
+              className="mt-2 w-full rounded-full bg-brand px-4 py-2.5 text-sm font-medium text-foreground transition-opacity hover:opacity-90"
             >
-              {authMode === "login" ? "Authenticate via PostgreSQL" : "Create Organization & Sign In"}
+              {authMode === "login" ? "Access Live Platform" : "Create Multi-Tenant Workspace"}
             </button>
           </form>
+
+          <div className="mt-5 flex items-center justify-between border-t border-hairline pt-4 text-[11px] text-muted-foreground">
+            <span className="truncate font-mono">{dbStatus}</span>
+            <span className="font-mono text-glow">PG16</span>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
-      {/* Sidebar */}
-      <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-slate-200 bg-white p-4 flex flex-col justify-between">
-        <div>
-          <div className="flex items-center gap-2 mb-4">
-            <Cpu className="h-5 w-5 text-blue-700" />
-            <div>
-              <div className="text-sm font-bold text-slate-900">ENERGIX AI 3.0</div>
-              <div className="text-[11px] text-slate-500">{session.user.email} ({session.user.role})</div>
-            </div>
-          </div>
+    <div className="relative min-h-screen text-foreground">
+      <Backdrop />
 
-          <div className="mb-4">
-            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-              Active Building
-            </label>
-            <select
-              value={selectedBid}
-              onChange={(e) => setSelectedBid(e.target.value)}
-              className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
-            >
-              {buildings.length === 0 && <option value="">No buildings registered</option>}
-              {buildings.map((b) => (
-                <option key={b.building_id} value={b.building_id}>
-                  {b.display_name} ({b.building_category})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <nav className="space-y-1">
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setPage(item.key)}
-                className={`w-full flex items-center gap-2.5 rounded px-2.5 py-1.5 text-xs font-medium text-left ${
-                  page === item.key ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div className="pt-4 border-t border-slate-200 mt-4 space-y-2">
-          <div className="text-[11px] text-slate-500 break-words">DB: {dbStatus}</div>
+      {/* Lovable sticky frosted header */}
+      <header className="sticky top-0 z-40 border-b border-hairline bg-background/75 backdrop-blur-xl">
+        <div className="mx-auto flex h-[4.5rem] w-full max-w-[1360px] items-center justify-between gap-4 px-5 sm:px-8">
           <button
             type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-1.5 rounded border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            onClick={() => setPage("overview")}
+            className="flex items-center gap-2.5 text-left outline-none"
           >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out
+            <LogoMark className="size-7 shrink-0" />
+            <div>
+              <span className="text-[17px] font-semibold tracking-tight text-foreground">
+                ENERGIX <span className="text-glow">AI</span>
+              </span>
+              <span className="hidden sm:block font-mono text-[10px] tracking-[0.14em] text-muted-foreground">
+                {session.user.org_id} · {dbStatus.startsWith("postgresql: ok") ? "POSTGRES LIVE" : dbStatus.toUpperCase()}
+              </span>
+            </div>
           </button>
-        </div>
-      </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 p-5 md:p-7 space-y-5 overflow-y-auto">
+          <nav aria-label="Main" className="hidden xl:flex items-center gap-1">
+            {NAV_ITEMS.slice(0, 6).map((item) => {
+              const active = page === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setPage(item.key)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    active ? "glass-pill text-foreground border-glow/40" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2.5">
+            <div className="glass-pill flex items-center gap-2 rounded-full px-3 py-1.5">
+              <Building2 className="size-3.5 text-glow shrink-0" />
+              <select
+                aria-label="Select building"
+                value={selectedBid}
+                onChange={(e) => setSelectedBid(e.target.value)}
+                className="bg-transparent text-xs font-medium text-foreground focus:outline-none max-w-[11rem] sm:max-w-[15rem]"
+              >
+                {buildings.length === 0 && <option className="bg-card text-foreground" value="">No buildings registered</option>}
+                {buildings.map((b) => (
+                  <option className="bg-card text-foreground" key={b.building_id} value={b.building_id}>
+                    {b.display_name} ({b.building_category})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign out"
+              className="glass-pill flex size-9 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+            >
+              <LogOut className="size-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Clean secondary workflow rail so all 11 views stay one click away */}
+        <div className="border-t border-hairline bg-background/40">
+          <div className="mx-auto flex max-w-[1360px] items-center gap-1.5 overflow-x-auto px-5 py-2 sm:px-8">
+            {NAV_ITEMS.map((item) => {
+              const active = page === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setPage(item.key)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors ${
+                    active
+                      ? "bg-brand/25 text-glow border border-glow/40"
+                      : "text-muted-foreground hover:bg-surface/60 hover:text-foreground"
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1360px] space-y-6 px-5 py-7 sm:px-8 page-enter">
         {globalError && (
-          <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 shrink-0" />
+          <div className="rounded-2xl border border-destructive/40 bg-destructive/15 px-4 py-3 text-sm text-destructive flex items-center gap-2.5">
+            <ShieldAlert className="size-4 shrink-0" />
             <span>{globalError}</span>
           </div>
         )}
         {opFeedback && (
-          <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">{opFeedback}</div>
+          <div className="glass-pill rounded-2xl border-glow/40 px-4 py-3 text-xs text-glow">
+            {opFeedback}
+          </div>
         )}
 
+        {/* PAGE 1: LOVABLE OVERVIEW HERO */}
         {page === "overview" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Portfolio Overview</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="rounded-md border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">Organization Buildings</div>
-                <div className="mt-1 text-2xl font-semibold text-slate-900">{buildings.length}</div>
-              </div>
-              <div className="rounded-md border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">Selected Category</div>
-                <div className="mt-1 text-2xl font-semibold text-slate-900">
-                  {selectedBuilding ? selectedBuilding.building_category : "None"}
+          <section className="space-y-6">
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+              <div className="min-w-0">
+                <Eyebrow>
+                  {selectedBuilding ? `${selectedBuilding.building_category} · ${selectedBuilding.timezone}` : "Portfolio awaiting onboarding"} · Live PostgreSQL Telemetry
+                </Eyebrow>
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <h2 className="text-3xl font-medium tracking-tight text-foreground sm:text-[2.125rem]">
+                    {selectedBuilding ? selectedBuilding.display_name : "No Building Registered"}
+                  </h2>
+                  {selectedBuilding && (
+                    <StatusBadge
+                      label={`LEVEL ${selectedBuilding.forecasting_level}`}
+                      tone={selectedBuilding.forecasting_level >= 2 ? "glow" : "signal"}
+                    />
+                  )}
                 </div>
               </div>
-              <div className="rounded-md border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">Observed History</div>
-                <div className="mt-1 text-2xl font-semibold text-slate-900">
-                  {selectedBuilding ? `${selectedBuilding.history_hours} h` : "0 h"}
-                </div>
-              </div>
-              <div className="rounded-md border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">Detected Anomalies</div>
-                <div className="mt-1 text-2xl font-semibold text-slate-900">{anomalies.length}</div>
+
+              <div className="grid gap-5 sm:grid-cols-3 sm:gap-6 lg:gap-8">
+                <HeroFigure label="24h Expected Use" value={expectedForecastKwh} unit="kWh" />
+                <HeroFigure
+                  label="Predicted Peak"
+                  value={peakPoint ? peakPoint.predicted_kwh.toFixed(1) : "—"}
+                  unit="kWh/h"
+                />
+                <HeroFigure
+                  label="Observed History"
+                  value={selectedBuilding ? String(selectedBuilding.history_hours) : "0"}
+                  unit="hrs"
+                />
               </div>
             </div>
 
-            {histMetrics && (
-              <div className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">Historical Hog BDG2 Benchmark (Preserved):</span>{" "}
-                LightGBM MAPE {histMetrics.mape.toFixed(3)}% vs Weekly Baseline {histMetrics.baseline_mape.toFixed(3)}%
-                (18.63% forecasting error reduction — applies only to 2016–2017 Hog education holdout, not measured savings).
-              </div>
-            )}
-
-            <div className="rounded-md border border-slate-200 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-900 mb-3">
-                Recent Persisted Consumption {selectedBid ? `— ${selectedBid}` : ""}
-              </h3>
-              <SvgLineChart
-                data={readings.map((r) => ({ label: r.timestamp_utc, value: r.energy_kwh }))}
-                primaryLabel="Observed Energy"
+            <div className="relative">
+              <div
+                aria-hidden="true"
+                className="animate-breathe pointer-events-none absolute inset-x-[8%] -top-8 h-32 rounded-[50%] bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--glow)_40%,transparent),color-mix(in_oklab,var(--brand)_20%,transparent)_55%,transparent)] blur-2xl"
               />
+              <div className="glass-panel relative rounded-3xl px-5 pb-5 pt-5 sm:px-6">
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-base font-medium text-foreground">Energy trajectory</h3>
+                    <span className="text-xs text-muted-foreground">Recorded kWh flowing into day-ahead forecast</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-2">
+                      <span className="h-0.5 w-4 rounded bg-glow" /> Recorded
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className="w-4 border-t-2 border-dashed border-foreground" /> Forecast
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className="size-2 rounded-full bg-signal" /> Peak
+                    </span>
+                  </div>
+                </div>
+                <RechartsEnergyChart data={combinedSeries} unit="kWh" height={330} />
+              </div>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+              <div className="glass-panel rounded-3xl p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Eyebrow>Preserved BDG2 Benchmark Reliability</Eyebrow>
+                    <StatusBadge label="VERIFIED" tone="glow" />
+                  </div>
+                  <span className="font-mono text-xs text-muted-foreground">Dec 2017 Holdout</span>
+                </div>
+                {histMetrics ? (
+                  <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center sm:gap-8">
+                    <div>
+                      <p className="text-3xl font-medium tracking-tight tabular-nums text-foreground">
+                        {(((histMetrics.baseline_mape - histMetrics.mape) / histMetrics.baseline_mape) * 100).toFixed(2)}%
+                      </p>
+                      <p className="text-xs text-muted-foreground">forecasting error reduction (not energy savings)</p>
+                    </div>
+                    <div className="space-y-2.5">
+                      <MapeComparisonBar label="LightGBM" value={histMetrics.mape} max={15} tone="model" />
+                      <MapeComparisonBar label="Weekly baseline" value={histMetrics.baseline_mape} max={15} tone="baseline" />
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Historical benchmark metrics unavailable.</p>
+                )}
+              </div>
+
+              <div className="glass-panel rounded-3xl p-5 flex flex-col justify-between gap-4">
+                <div>
+                  <Eyebrow>Top Actionable Spotlight</Eyebrow>
+                  {recs && recs.recommendations.length > 0 ? (
+                    <div className="mt-2 space-y-1.5">
+                      <div className="text-base font-medium text-foreground">{recs.recommendations[0].title}</div>
+                      <p className="text-xs text-muted-foreground">{recs.recommendations[0].reason}</p>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Ingest meter telemetry to unlock domain-verified operational recommendations and anomaly alerts ({anomalies.length} active).
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center justify-between border-t border-hairline pt-3">
+                  <span className="font-mono text-xs text-glow">
+                    Anomalies active: {anomalies.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPage("optimization")}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:text-glow"
+                  >
+                    Inspect actions <ArrowUpRight className="size-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
         )}
 
+        {/* PAGE 2: BUILDINGS REGISTRY & CLASSIFICATION */}
         {page === "buildings" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Buildings Registry & Onboarding</h2>
+          <section className="space-y-5">
+            <Eyebrow>Organization Registry &amp; Assisted Domain Classifier</Eyebrow>
             <form
-              className="rounded-md border border-slate-200 bg-white p-4 grid grid-cols-1 md:grid-cols-6 gap-3"
+              className="glass-panel rounded-3xl p-5 grid grid-cols-1 md:grid-cols-6 gap-3"
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
@@ -432,112 +574,145 @@ export default function App() {
                     timezone: newBldTz,
                     floor_area_m2: newBldArea ? Number(newBldArea) : undefined,
                   });
-                  setOpFeedback(`Registered building '${newBldId}' in PostgreSQL (AWAITING DATA).`);
                   setNewBldId("");
                   setNewBldName("");
+                  setNewBldArea("");
                   await loadBuildings(session.token);
+                  setOpFeedback(`Building registered (Level 0 AWAITING DATA).`);
                 } catch (err) {
                   setOpFeedback(`Error: ${(err as Error).message}`);
                 }
               }}
             >
-              <input required placeholder="building_id" value={newBldId} onChange={(e) => setNewBldId(e.target.value)} className="rounded border border-slate-300 px-2.5 py-1.5 text-xs" />
-              <input required placeholder="Display Name" value={newBldName} onChange={(e) => setNewBldName(e.target.value)} className="rounded border border-slate-300 px-2.5 py-1.5 text-xs" />
-              <select value={newBldCat} onChange={(e) => setNewBldCat(e.target.value)} className="rounded border border-slate-300 px-2.5 py-1.5 text-xs">
-                <option value="Residential">Residential</option>
-                <option value="Commercial">Commercial</option>
-                <option value="Education">Education</option>
-                <option value="Industrial">Industrial</option>
-                <option value="Unknown">Unknown</option>
+              <input className={inputCls} placeholder="ID (e.g. HOME_01)" value={newBldId} onChange={(e) => setNewBldId(e.target.value)} required />
+              <input className={inputCls} placeholder="Display Name" value={newBldName} onChange={(e) => setNewBldName(e.target.value)} required />
+              <select className={inputCls} value={newBldCat} onChange={(e) => setNewBldCat(e.target.value)}>
+                <option className="bg-card" value="Residential">Residential</option>
+                <option className="bg-card" value="Commercial">Commercial</option>
+                <option className="bg-card" value="Education">Education</option>
+                <option className="bg-card" value="Industrial">Industrial</option>
+                <option className="bg-card" value="Unknown">Unknown (Auto-classify later)</option>
               </select>
-              <input required placeholder="Timezone (e.g. UTC)" value={newBldTz} onChange={(e) => setNewBldTz(e.target.value)} className="rounded border border-slate-300 px-2.5 py-1.5 text-xs" />
-              <input type="number" step="0.1" placeholder="Floor m2 (optional)" value={newBldArea} onChange={(e) => setNewBldArea(e.target.value)} className="rounded border border-slate-300 px-2.5 py-1.5 text-xs" />
-              <button type="submit" className="rounded bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800">
+              <input className={inputCls} placeholder="Timezone (UTC)" value={newBldTz} onChange={(e) => setNewBldTz(e.target.value)} required />
+              <input className={inputCls} placeholder="Area m² (opt)" value={newBldArea} onChange={(e) => setNewBldArea(e.target.value)} />
+              <button type="submit" className="rounded-xl bg-brand px-4 py-2 text-xs font-medium text-foreground hover:opacity-90">
                 Register Building
               </button>
             </form>
 
-            <div className="rounded-md border border-slate-200 bg-white overflow-x-auto">
+            <div className="glass-panel rounded-3xl overflow-x-auto p-2">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <thead className="border-b border-hairline font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
                   <tr>
-                    <th className="p-3">Building ID</th>
-                    <th className="p-3">Category</th>
-                    <th className="p-3">Timezone</th>
-                    <th className="p-3">History</th>
-                    <th className="p-3">Level</th>
+                    <th className="px-4 py-3">Building ID</th>
+                    <th className="px-4 py-3">Category</th>
+                    <th className="px-4 py-3">Level</th>
+                    <th className="px-4 py-3">History</th>
+                    <th className="px-4 py-3">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-hairline">
                   {buildings.map((b) => (
-                    <tr key={b.building_id} className="hover:bg-slate-50">
-                      <td className="p-3 font-medium text-slate-900">{b.building_id}</td>
-                      <td className="p-3">{b.building_category}</td>
-                      <td className="p-3">{b.timezone}</td>
-                      <td className="p-3">{b.history_hours} h</td>
-                      <td className="p-3">Level {b.forecasting_level}</td>
-                    </tr>
-                  ))}
-                  {buildings.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-4 text-center text-slate-500">
-                        No buildings registered in your organization yet.
+                    <tr key={b.building_id} className="hover:bg-surface/40">
+                      <td className="px-4 py-3 font-medium text-foreground">{b.building_id}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{b.building_category}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge label={`L${b.forecasting_level}`} tone={b.forecasting_level >= 2 ? "glow" : "signal"} />
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-foreground">{b.history_hours} h</td>
+                      <td className="px-4 py-3 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBid(b.building_id)}
+                          className="glass-pill rounded-full px-3 py-1 text-xs text-foreground hover:border-glow/40"
+                        >
+                          Select
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const clsRes = await api.classifyBuilding(session.token, b.building_id);
+                              setOpFeedback(
+                                `Classifier -> ${String(clsRes.predicted_category)} (conf=${String(clsRes.confidence)}): ${String(clsRes.note || clsRes.status)}`
+                              );
+                            } catch (err) {
+                              setOpFeedback(`Classify failed: ${(err as Error).message}`);
+                            }
+                          }}
+                          className="glass-pill rounded-full px-3 py-1 text-xs text-glow hover:border-glow/40"
+                        >
+                          Run Classifier
+                        </button>
                       </td>
                     </tr>
-                  )}
+                  ))}
                 </tbody>
               </table>
             </div>
           </section>
         )}
 
+        {/* PAGE 3: DAY-AHEAD FORECASTING */}
         {page === "forecasting" && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-slate-900">Universal & Personalized Forecasting</h2>
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <Eyebrow>Day-Ahead Universal Forecaster</Eyebrow>
+                <h2 className="mt-1 text-2xl font-medium text-foreground">
+                  {selectedBuilding ? selectedBuilding.display_name : "Select Building"}
+                </h2>
+              </div>
               {selectedBid && (
                 <button
                   type="button"
                   onClick={async () => {
                     try {
-                      const res = await api.generateForecast(session.token, selectedBid);
-                      setForecast(res);
+                      const f = await api.generateForecast(session.token, selectedBid);
+                      setForecast(f);
                       setForecastMsg(null);
-                      setOpFeedback(`Generated forecast run ${res.run_id} via ${res.model_id}.`);
+                      setOpFeedback(`Generated forecast run ${f.run_id} via ${f.model_id} (degraded=${String(f.degraded)}).`);
                     } catch (err) {
-                      setOpFeedback(`Forecast unavailable: ${(err as Error).message}`);
+                      setOpFeedback(`Forecast blocked: ${(err as Error).message}`);
                     }
                   }}
-                  className="rounded bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800"
+                  className="rounded-full bg-brand px-4 py-2 text-xs font-medium text-foreground hover:opacity-90"
                 >
-                  Generate Next-24h Forecast
+                  Generate Day-Ahead Forecast
                 </button>
               )}
             </div>
+
             {forecastMsg && !forecast && (
-              <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{forecastMsg}</div>
+              <div className="rounded-2xl border border-signal/40 bg-signal/10 px-4 py-3 text-xs text-signal">{forecastMsg}</div>
             )}
-            {forecast && (
-              <div className="rounded-md border border-slate-200 bg-white p-4 space-y-3">
-                <div className="text-xs text-slate-600 flex flex-wrap gap-4">
-                  <span>Model: <strong>{forecast.model_id}</strong></span>
-                  <span>Origin UTC: <strong>{forecast.forecast_origin_utc}</strong></span>
-                  <span>Version: <strong>v{forecast.version}</strong></span>
-                  <span>Status: <strong>{forecast.degraded ? "DEGRADED (Limited History)" : forecast.status.toUpperCase()}</strong></span>
+
+            <div className="glass-panel rounded-3xl p-5 space-y-4">
+              {forecast && (
+                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground font-mono">
+                  <span>Model: <strong className="text-foreground">{forecast.model_id}</strong></span>
+                  <span>Origin: <strong className="text-foreground">{forecast.forecast_origin_utc}</strong></span>
+                  <span>Version: <strong className="text-foreground">v{forecast.version}</strong></span>
+                  <StatusBadge label={forecast.degraded ? "LIMITED HISTORY" : forecast.status.toUpperCase()} tone={forecast.degraded ? "signal" : "glow"} />
                 </div>
-                <SvgLineChart
-                  data={forecast.points.map((p) => ({ label: p.timestamp_local, value: p.predicted_kwh }))}
-                  primaryLabel="Predicted Day-Ahead Load"
-                />
-              </div>
-            )}
+              )}
+              <RechartsEnergyChart
+                data={forecast ? forecast.points.map((p) => ({ t: p.timestamp_local || p.timestamp_utc, forecast: p.predicted_kwh })) : []}
+                unit="kWh"
+                height={320}
+              />
+            </div>
           </section>
         )}
 
+        {/* PAGE 4: PERSONALIZATION + ROLLBACK */}
         {page === "personalization" && (
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-slate-900">Building Personalization & Model Eligibility</h2>
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <Eyebrow>Chronological Holdout Validation Gate</Eyebrow>
+                <h2 className="mt-1 text-2xl font-medium text-foreground">Building Personalization &amp; Rollback</h2>
+              </div>
               {selectedBid && (
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -545,12 +720,12 @@ export default function App() {
                     onClick={async () => {
                       try {
                         const j = await api.trainPersonalized(session.token, selectedBid);
-                        setOpFeedback(`Queued personalization job ${j.job_id} (${j.status}). Refresh shortly to inspect validation metrics.`);
+                        setOpFeedback(`Queued personalization job ${j.job_id} (${j.status}).`);
                       } catch (err) {
                         setOpFeedback(`Error: ${(err as Error).message}`);
                       }
                     }}
-                    className="rounded bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800"
+                    className="rounded-full bg-brand px-4 py-2 text-xs font-medium text-foreground hover:opacity-90"
                   >
                     Run Chronological Personalization Evaluation
                   </button>
@@ -565,87 +740,86 @@ export default function App() {
                         setOpFeedback(`Rollback error: ${(err as Error).message}`);
                       }
                     }}
-                    className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    className="glass-pill rounded-full px-4 py-2 text-xs font-medium text-foreground hover:border-glow/40"
                   >
                     Rollback to Prior / Global Model
                   </button>
                 </div>
               )}
             </div>
-            <pre className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-800 overflow-x-auto">
+            <pre className="glass-panel rounded-3xl p-5 font-mono text-xs text-muted-foreground overflow-x-auto">
               {personalization ? JSON.stringify(personalization, null, 2) : "Select a building to inspect personalization readiness."}
             </pre>
           </section>
         )}
 
+        {/* PAGE 5: INDUSTRIAL ANALYTICS */}
         {page === "industrial" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Industrial Analytics (Advisory Decision Support)</h2>
-            <pre className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-800 overflow-x-auto">
-              {industrial ? JSON.stringify(industrial, null, 2) : "No industrial readings loaded."}
+          <section className="space-y-5">
+            <div>
+              <Eyebrow>Shift-Wise Demand &amp; Power Factor Intelligence</Eyebrow>
+              <h2 className="mt-1 text-2xl font-medium text-foreground">Industrial Analytics (Advisory Decision Support)</h2>
+            </div>
+            <pre className="glass-panel rounded-3xl p-5 font-mono text-xs text-muted-foreground overflow-x-auto">
+              {industrial ? JSON.stringify(industrial, null, 2) : "No industrial telemetry loaded."}
             </pre>
           </section>
         )}
 
+        {/* PAGE 6: RESIDENTIAL CIRCUIT-LEVEL NILM */}
         {page === "appliances" && (
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-slate-900">Residential Circuit-Level NILM (UCI ID 235)</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                {nilmEligibility && (
-                  <span
-                    className={`rounded px-2.5 py-1 text-xs font-medium ${
-                      nilmEligibility.eligible
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
-                    {String(nilmEligibility.status_code || "UNKNOWN")}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  disabled={!selectedBid || !(nilmEligibility?.eligible)}
-                  onClick={async () => {
-                    if (!selectedBid) return;
-                    try {
-                      const stream = await api.fetchUciBenchmarkStream(session.token, 180);
-                      await api.runNilmInference(session.token, {
-                        building_id: selectedBid,
-                        unit: stream.unit,
-                        sampling_interval_seconds: stream.sampling_interval_seconds,
-                        readings: stream.readings,
-                      });
-                      setOpFeedback(
-                        `Executed 1-min NILM Seq2Point inference on 180m slice from UCI ID 235 (NOT live campus meter).`
-                      );
-                      setNilmLatest(await api.nilmLatest(session.token, selectedBid));
-                    } catch (err) {
-                      setOpFeedback(`NILM error: ${(err as Error).message}`);
-                    }
-                  }}
-                  className="rounded bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50"
-                >
-                  Run 1-Min UCI Benchmark Disaggregation
-                </button>
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <Eyebrow>1-Minute Causal Seq2PointCNN Circuit Disaggregation</Eyebrow>
+                <div className="mt-1 flex flex-wrap items-center gap-3">
+                  <h2 className="text-2xl font-medium text-foreground">Residential Circuit-Level NILM (UCI ID 235)</h2>
+                  {nilmEligibility && (
+                    <StatusBadge
+                      label={String(nilmEligibility.status_code || "UNKNOWN")}
+                      tone={nilmEligibility.eligible ? "glow" : "signal"}
+                    />
+                  )}
+                </div>
               </div>
+              <button
+                type="button"
+                disabled={!selectedBid || !(nilmEligibility?.eligible)}
+                onClick={async () => {
+                  if (!selectedBid) return;
+                  try {
+                    const stream = await api.fetchUciBenchmarkStream(session.token, 180);
+                    await api.runNilmInference(session.token, {
+                      building_id: selectedBid,
+                      unit: stream.unit,
+                      sampling_interval_seconds: stream.sampling_interval_seconds,
+                      readings: stream.readings,
+                    });
+                    setOpFeedback(`Executed 1-min NILM Seq2Point inference on 180m slice from UCI ID 235 (NOT live campus meter).`);
+                    setNilmLatest(await api.nilmLatest(session.token, selectedBid));
+                  } catch (err) {
+                    setOpFeedback(`NILM error: ${(err as Error).message}`);
+                  }
+                }}
+                className="rounded-full bg-brand px-4 py-2 text-xs font-medium text-foreground hover:opacity-90 disabled:opacity-40"
+              >
+                Run 1-Min UCI Benchmark Disaggregation
+              </button>
             </div>
 
             {nilmEligibility && !nilmEligibility.eligible && (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 space-y-1">
-                <div className="font-semibold">
-                  NILM Blocked ({String(nilmEligibility.status_code)})
-                </div>
+              <div className="rounded-2xl border border-signal/40 bg-signal/10 p-4 text-xs text-signal space-y-1">
+                <div className="font-semibold">NILM Blocked ({String(nilmEligibility.status_code)})</div>
                 {Array.isArray(nilmEligibility.reasons) &&
                   nilmEligibility.reasons.map((reason, idx) => <div key={idx}>{String(reason)}</div>)}
-                <div className="text-amber-800">
-                  Register a Residential building with a 60s meter under Meter Management to run valid 1-minute NILM.
+                <div className="text-muted-foreground">
+                  Register a Residential building with a 60s meter under Meters &amp; CSV to run valid 1-minute NILM.
                 </div>
               </div>
             )}
 
             <form
-              className="rounded-md border border-slate-200 bg-white p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
+              className="glass-panel rounded-3xl p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!selectedBid) return;
@@ -658,128 +832,93 @@ export default function App() {
                   });
                   setNewAppName("");
                   setNewAppWatts("");
-                  const refreshed = await api.listAppliances(session.token, selectedBid);
-                  setAppliances(refreshed.appliances);
-                  setOpFeedback("Confirmed appliance registered in PostgreSQL.");
+                  setAppliances((await api.listAppliances(session.token, selectedBid)).appliances);
+                  setOpFeedback("Confirmed circuit/appliance registered in PostgreSQL.");
                 } catch (err) {
                   setOpFeedback(`Appliance registration rejected: ${(err as Error).message}`);
                 }
               }}
             >
-              <select
-                value={newAppType}
-                onChange={(e) => setNewAppType(e.target.value)}
-                className="rounded border border-slate-300 px-2.5 py-1.5"
-              >
-                <option value="hvac_water_heater">Water Heater / HVAC Circuit</option>
-                <option value="kitchen_submeter">Kitchen Circuit</option>
-                <option value="laundry_submeter">Laundry &amp; Fridge Circuit</option>
+              <select className={inputCls} value={newAppType} onChange={(e) => setNewAppType(e.target.value)}>
+                <option className="bg-card" value="hvac_water_heater">Water Heater / HVAC Circuit</option>
+                <option className="bg-card" value="kitchen_submeter">Kitchen Circuit</option>
+                <option className="bg-card" value="laundry_submeter">Laundry &amp; Fridge Circuit</option>
               </select>
-              <input
-                placeholder="Appliance name (e.g. Basement Geyser)"
-                value={newAppName}
-                onChange={(e) => setNewAppName(e.target.value)}
-                className="rounded border border-slate-300 px-2.5 py-1.5"
-                required
-              />
-              <input
-                placeholder="Rated power W (optional)"
-                value={newAppWatts}
-                onChange={(e) => setNewAppWatts(e.target.value)}
-                className="rounded border border-slate-300 px-2.5 py-1.5"
-              />
-              <button
-                type="submit"
-                disabled={!selectedBid}
-                className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
-              >
-                Register Confirmed Appliance
+              <input className={inputCls} placeholder="Circuit / Device Name" value={newAppName} onChange={(e) => setNewAppName(e.target.value)} required />
+              <input className={inputCls} placeholder="Rated Power W (opt)" value={newAppWatts} onChange={(e) => setNewAppWatts(e.target.value)} />
+              <button type="submit" disabled={!selectedBid} className="glass-pill rounded-xl px-3 py-2 font-medium text-foreground hover:border-glow/40 disabled:opacity-40">
+                Register Confirmed Circuit
               </button>
             </form>
 
             {nilmLatest && Boolean(nilmLatest.has_nilm_run) && (
               <>
-                <div className="rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <div className="glass-pill rounded-2xl px-4 py-3 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
                   <span>{String(nilmLatest.provenance_disclosure || "")}</span>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-800">
-                    NILM ESTIMATE (is_measured=false)
-                  </span>
+                  <StatusBadge label="NILM ESTIMATE (is_measured=false)" tone="signal" />
                 </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                  <div className="rounded-md border border-slate-200 bg-white p-4">
-                    <div className="text-xs text-slate-500">Aggregate Energy</div>
-                    <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                      {String(nilmLatest.aggregate_energy_kwh)} kWh
-                    </div>
+                  <div className="glass-panel rounded-2xl p-4">
+                    <Eyebrow>Aggregate Energy</Eyebrow>
+                    <div className="mt-1.5 text-2xl font-medium tabular-nums text-foreground">{String(nilmLatest.aggregate_energy_kwh)} kWh</div>
                   </div>
-                  <div className="rounded-md border border-slate-200 bg-white p-4">
-                    <div className="text-xs text-slate-500">Disaggregated (3 Circuits)</div>
-                    <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                      {String(nilmLatest.disaggregated_energy_kwh)} kWh
-                    </div>
+                  <div className="glass-panel rounded-2xl p-4">
+                    <Eyebrow>Disaggregated (3 Circuits)</Eyebrow>
+                    <div className="mt-1.5 text-2xl font-medium tabular-nums text-glow">{String(nilmLatest.disaggregated_energy_kwh)} kWh</div>
                   </div>
-                  <div className="rounded-md border border-slate-200 bg-white p-4">
-                    <div className="text-xs text-slate-500">Unallocated Residual</div>
-                    <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                      {String(nilmLatest.unallocated_residual_kwh)} kWh
-                    </div>
+                  <div className="glass-panel rounded-2xl p-4">
+                    <Eyebrow>Unallocated Residual</Eyebrow>
+                    <div className="mt-1.5 text-2xl font-medium tabular-nums text-signal">{String(nilmLatest.unallocated_residual_kwh)} kWh</div>
                   </div>
-                  <div className="rounded-md border border-slate-200 bg-white p-4">
-                    <div className="text-xs text-slate-500">Minutes Analyzed</div>
-                    <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                      {String(nilmLatest.points_analyzed)}
-                    </div>
+                  <div className="glass-panel rounded-2xl p-4">
+                    <Eyebrow>Minutes Analyzed</Eyebrow>
+                    <div className="mt-1.5 text-2xl font-medium tabular-nums text-foreground">{String(nilmLatest.points_analyzed)}</div>
                   </div>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-white p-4 space-y-2">
-                  <div className="text-xs font-semibold text-slate-800">Circuit Breakdown (NILM Estimates vs Aggregate)</div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                    {Array.isArray(nilmLatest.summary_by_circuit) &&
-                      (nilmLatest.summary_by_circuit as Array<Record<string, unknown>>).map((c) => (
-                        <div key={String(c.appliance_type_code)} className="rounded border border-slate-200 p-3 space-y-1">
-                          <div className="font-semibold text-slate-900">{String(c.display_name)}</div>
-                          <div className="tabular-nums text-slate-700">
-                            Energy: {String(c.estimated_energy_kwh)} kWh ({Math.round(Number(c.share_of_aggregate || 0) * 100)}%)
-                          </div>
-                          <div className="tabular-nums text-slate-600">
-                            Mean: {String(c.mean_power_w)} W | Peak: {String(c.peak_power_w)} W
-                          </div>
-                          <div className="text-slate-500">
-                            Active intervals: {String(c.active_intervals)}/{String(c.total_intervals)} (NILM Estimate)
-                          </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  {Array.isArray(nilmLatest.summary_by_circuit) &&
+                    (nilmLatest.summary_by_circuit as Array<Record<string, unknown>>).map((c) => (
+                      <div key={String(c.appliance_type_code)} className="glass-panel rounded-2xl p-4 space-y-1.5">
+                        <div className="font-medium text-sm text-foreground">{String(c.display_name)}</div>
+                        <div className="tabular-nums text-glow">
+                          {String(c.estimated_energy_kwh)} kWh ({Math.round(Number(c.share_of_aggregate || 0) * 100)}%)
                         </div>
-                      ))}
-                  </div>
+                        <div className="tabular-nums text-muted-foreground">
+                          Mean {String(c.mean_power_w)} W · Peak {String(c.peak_power_w)} W
+                        </div>
+                        <div className="font-mono text-[11px] text-muted-foreground">
+                          Active: {String(c.active_intervals)}/{String(c.total_intervals)} (NILM Estimate)
+                        </div>
+                      </div>
+                    ))}
                 </div>
 
                 {Array.isArray(nilmLatest.predictions) && (
-                  <div className="rounded-md border border-slate-200 bg-white p-4">
-                    <h3 className="text-sm font-semibold text-slate-900 mb-3">
-                      HVAC &amp; Water Heater Estimated Power Trace (Watts — Causal Seq2PointCNN)
-                    </h3>
-                    <SvgLineChart
+                  <div className="glass-panel rounded-3xl p-5">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-medium text-foreground">HVAC &amp; Water Heater Estimated Power (W)</h3>
+                      <span className="font-mono text-[11px] text-muted-foreground">Causal Seq2PointCNN · Lookahead 0m</span>
+                    </div>
+                    <RechartsEnergyChart
                       data={(nilmLatest.predictions as Array<Record<string, unknown>>)
                         .filter((p) => p.appliance_type_code === "hvac_water_heater")
-                        .map((p) => ({
-                          label: String(p.timestamp_utc),
-                          value: Number(p.estimated_power_w || 0),
-                        }))}
-                      primaryLabel="Estimated Circuit Power"
+                        .map((p) => ({ t: String(p.timestamp_utc), forecast: Number(p.estimated_power_w || 0) }))}
                       unit="W"
+                      height={260}
                     />
                   </div>
                 )}
 
                 {Array.isArray(nilmLatest.recommendations) && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     {(nilmLatest.recommendations as Array<Record<string, unknown>>).map((r, i) => (
-                      <div key={i} className="rounded-md border border-slate-200 bg-white p-3 space-y-1">
-                        <div className="font-semibold text-slate-900">{String(r.title)}</div>
-                        <div className="text-slate-600">{String(r.reason)}</div>
-                        <div className="text-slate-500">
-                          Est. Saving: {String(r.estimated_saving_kwh)} kWh (₹{String(r.estimated_saving_inr)}) —{" "}
-                          {String(r.assumption)}
+                      <div key={i} className="glass-panel rounded-2xl p-4 space-y-1.5">
+                        <div className="font-medium text-sm text-foreground">{String(r.title)}</div>
+                        <div className="text-muted-foreground">{String(r.reason)}</div>
+                        <div className="font-mono text-glow">
+                          Est. Saving: {String(r.estimated_saving_kwh)} kWh (₹{String(r.estimated_saving_inr)}) — {String(r.assumption)}
                         </div>
                       </div>
                     ))}
@@ -788,72 +927,77 @@ export default function App() {
               </>
             )}
 
-            <div className="rounded-md border border-slate-200 bg-white p-4 text-xs space-y-2">
-              <div className="font-semibold text-slate-900">
-                Registered Appliances ({appliances.length}) &amp; Chronological NILM Evaluation Benchmark
-              </div>
+            <div className="glass-panel rounded-3xl p-5 text-xs space-y-2">
+              <Eyebrow>Circuit Benchmark &amp; Registered Circuits ({appliances.length})</Eyebrow>
               {nilmMetrics && (
-                <div className="text-slate-700">
-                  Selected Model: <span className="font-medium">{String(nilmMetrics.selected_model_name)}</span> |{" "}
-                  Test Macro MAE: <span className="font-medium tabular-nums">
+                <div className="text-muted-foreground">
+                  Selected: <strong className="text-foreground">{String(nilmMetrics.selected_model_name)}</strong> · Test Macro MAE:{" "}
+                  <strong className="text-glow tabular-nums">
                     {String(((nilmMetrics.test_metrics as Record<string, Record<string, unknown>>)?.seq2point_cnn)?.macro_mae_w)} W
-                  </span> vs Baseline{" "}
+                  </strong>{" "}
+                  vs Baseline{" "}
                   <span className="tabular-nums">
                     {String(((nilmMetrics.test_metrics as Record<string, Record<string, unknown>>)?.empirical_baseline)?.macro_mae_w)} W
                   </span>{" "}
-                  | Conservation Violations: 0 (UCI ID 235 chronological test split)
+                  · Constrained Conservation Violations: 0 (UCI ID 235 chronological holdout; individual plug NILM blocked awaiting REFIT/UK-DALE).
                 </div>
               )}
-              <pre className="rounded bg-slate-50 p-2 overflow-x-auto text-slate-700">
+              <pre className="rounded-xl bg-background/60 p-3 overflow-x-auto font-mono text-muted-foreground">
                 {JSON.stringify(appliances, null, 2)}
               </pre>
             </div>
           </section>
         )}
 
+        {/* PAGE 7: ANOMALIES */}
         {page === "anomalies" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Anomalies & Data Quality Events</h2>
-            <div className="space-y-2">
+          <section className="space-y-5">
+            <Eyebrow>Multi-Method Anomaly &amp; Data Quality Faults</Eyebrow>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {anomalies.length === 0 && (
-                <div className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-500">
-                  No anomalies flagged for {selectedBid || "selected building"}.
+                <div className="glass-panel rounded-2xl p-5 text-xs text-muted-foreground">
+                  No anomalies detected in persisted telemetry for {selectedBid || "selected building"}.
                 </div>
               )}
               {anomalies.map((a, i) => (
-                <div key={i} className="rounded-md border border-slate-200 bg-white p-3 text-xs space-y-1">
+                <div key={i} className="glass-panel rounded-2xl p-4 text-xs space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-900">{a.detection_method} ({a.anomaly_class})</span>
-                    <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{a.severity.toUpperCase()}</span>
+                    <span className="font-mono font-medium text-foreground">{a.timestamp}</span>
+                    <StatusBadge
+                      label={`${a.anomaly_class} · ${a.severity}`}
+                      tone={a.anomaly_class === "data_quality" ? "signal" : "danger"}
+                    />
                   </div>
-                  <div className="text-slate-600">{a.timestamp} — {a.supporting_explanation}</div>
+                  <p className="text-muted-foreground">{a.supporting_explanation}</p>
+                  <div className="font-mono text-[11px] text-muted-foreground">Method: {a.detection_method}</div>
                 </div>
               ))}
             </div>
           </section>
         )}
 
+        {/* PAGE 8: OPTIMIZATION RECOMMENDATIONS */}
         {page === "optimization" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Optimization Recommendations</h2>
+          <section className="space-y-5">
+            <Eyebrow>Domain-Aware Optimization &amp; Tariff Scenarios</Eyebrow>
             {recs && (
               <>
-                <div className="rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-600">
-                  Tariff: {recs.tariff_summary.tariff_type.toUpperCase()} ({recs.tariff_summary.currency}{" "}
+                <div className="glass-pill rounded-2xl px-4 py-3 text-xs text-muted-foreground">
+                  Tariff: <strong className="text-foreground">{recs.tariff_summary.tariff_type.toUpperCase()}</strong> ({recs.tariff_summary.currency}{" "}
                   {recs.tariff_summary.flat_rate_per_kwh}/kWh) — {recs.disclaimer}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {recs.recommendations.map((r, i) => (
-                    <div key={i} className="rounded-md border border-slate-200 bg-white p-4 text-xs space-y-2">
-                      <div className="text-sm font-semibold text-slate-900">{r.title}</div>
-                      <p className="text-slate-600">{r.reason}</p>
-                      <div className="font-medium text-blue-700">
+                    <div key={i} className="glass-panel rounded-2xl p-5 text-xs space-y-2">
+                      <div className="text-sm font-medium text-foreground">{r.title}</div>
+                      <p className="text-muted-foreground">{r.reason}</p>
+                      <div className="font-mono text-glow">
                         Est. Energy Saving: {r.estimated_energy_saving_kwh} kWh | Cost: {r.currency} {r.estimated_cost_saving}
                       </div>
                     </div>
                   ))}
                   {recs.recommendations.length === 0 && (
-                    <div className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-500">
+                    <div className="glass-panel rounded-2xl p-5 text-xs text-muted-foreground">
                       No optimization recommendations triggered over the current observed history.
                     </div>
                   )}
@@ -863,11 +1007,12 @@ export default function App() {
           </section>
         )}
 
+        {/* PAGE 9: METER MANAGEMENT & CSV IMPORT */}
         {page === "meters" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Meter Management &amp; CSV Import</h2>
+          <section className="space-y-5">
+            <Eyebrow>Meter Registration &amp; Provenance-Tagged CSV Ingestion</Eyebrow>
             <form
-              className="rounded-md border border-slate-200 bg-white p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
+              className="glass-panel rounded-3xl p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!selectedBid) return;
@@ -888,40 +1033,27 @@ export default function App() {
                 }
               }}
             >
-              <input
-                placeholder="Meter ID (e.g. MTR_HOME_1M)"
-                value={newMeterId}
-                onChange={(e) => setNewMeterId(e.target.value)}
-                className="rounded border border-slate-300 px-2.5 py-1.5"
-                required
-              />
-              <select
-                value={newMeterInterval}
-                onChange={(e) => setNewMeterInterval(Number(e.target.value))}
-                className="rounded border border-slate-300 px-2.5 py-1.5"
-              >
-                <option value={60}>60s (1-Minute — NILM Eligible)</option>
-                <option value={3600}>3600s (Hourly — Forecasting Only)</option>
+              <input className={inputCls} placeholder="Meter ID (e.g. MTR_HOME_1M)" value={newMeterId} onChange={(e) => setNewMeterId(e.target.value)} required />
+              <select className={inputCls} value={newMeterInterval} onChange={(e) => setNewMeterInterval(Number(e.target.value))}>
+                <option className="bg-card" value={60}>60s (1-Minute — NILM Eligible)</option>
+                <option className="bg-card" value={3600}>3600s (Hourly — Forecasting Only)</option>
               </select>
-              <div className="flex items-center text-slate-600">Target: {selectedBid || "None"}</div>
-              <button
-                type="submit"
-                disabled={!selectedBid}
-                className="rounded bg-blue-700 px-3 py-1.5 font-medium text-white hover:bg-blue-800 disabled:opacity-50"
-              >
+              <div className="flex items-center font-mono text-muted-foreground">Target: {selectedBid || "None"}</div>
+              <button type="submit" disabled={!selectedBid} className="rounded-xl bg-brand px-4 py-2 font-medium text-foreground hover:opacity-90 disabled:opacity-40">
                 Register Meter
               </button>
             </form>
-            <div className="rounded-md border border-slate-200 bg-white p-4 space-y-3">
-              <div className="text-xs font-semibold text-slate-800">Upload Historical/Live Readings CSV for {selectedBid || "selected building"}</div>
+
+            <div className="glass-panel rounded-3xl p-5 space-y-3">
+              <div className="text-xs font-medium text-foreground">Import Readings CSV for {selectedBid || "selected building"}</div>
               <textarea
                 rows={4}
                 value={csvText}
                 onChange={(e) => setCsvText(e.target.value)}
-                className="w-full rounded border border-slate-300 p-2 font-mono text-xs"
+                className="w-full rounded-xl border border-hairline bg-background/70 p-3 font-mono text-xs text-foreground focus:border-glow focus:outline-none"
               />
               <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 text-xs text-slate-700">
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   <input type="checkbox" checked={csvIsTest} onChange={(e) => setCsvIsTest(e.target.checked)} />
                   Mark rows explicitly as test_data provenance
                 </label>
@@ -937,27 +1069,31 @@ export default function App() {
                       setOpFeedback(`CSV error: ${(err as Error).message}`);
                     }
                   }}
-                  className="rounded bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+                  className="rounded-full bg-brand px-4 py-2 text-xs font-medium text-foreground hover:opacity-90 disabled:opacity-40"
                 >
                   Import CSV to PostgreSQL
                 </button>
               </div>
             </div>
-            <pre className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-800 overflow-x-auto">
+
+            <pre className="glass-panel rounded-3xl p-5 font-mono text-xs text-muted-foreground overflow-x-auto">
               Registered Meters: {JSON.stringify(meters, null, 2)}
             </pre>
           </section>
         )}
 
+        {/* PAGE 10: DATASETS & MODELS */}
         {page === "models" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Dataset Provenance & Model Registry</h2>
-            <div className="space-y-2">
+          <section className="space-y-5">
+            <Eyebrow>Verified Dataset Provenance &amp; Model Promotion Registry</Eyebrow>
+            <div className="space-y-3">
               {models.map((m) => (
-                <div key={String(m.model_id)} className="rounded-md border border-slate-200 bg-white p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div key={String(m.model_id)} className="glass-panel rounded-2xl p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="font-semibold text-slate-900">{String(m.model_id)} ({String(m.lifecycle_status)})</div>
-                    <div className="text-slate-600">{String(m.domain_scope)} — SHA256: {String(m.artifact_sha256).slice(0, 16)}...</div>
+                    <div className="font-medium text-sm text-foreground">
+                      {String(m.model_id)} <StatusBadge label={String(m.lifecycle_status)} tone={m.lifecycle_status === "ACTIVE" ? "glow" : "muted"} />
+                    </div>
+                    <div className="mt-1 font-mono text-muted-foreground">{String(m.domain_scope)} — SHA256: {String(m.artifact_sha256).slice(0, 16)}...</div>
                   </div>
                   <button
                     type="button"
@@ -965,30 +1101,30 @@ export default function App() {
                       try {
                         await api.promoteModel(session.token, String(m.model_id));
                         setOpFeedback(`Promoted model '${String(m.model_id)}' to ACTIVE.`);
-                        const refreshed = await api.getModels(session.token);
-                        setModels(refreshed.models);
+                        setModels((await api.getModels(session.token)).models);
                       } catch (err) {
                         setOpFeedback(`Promotion denied: ${(err as Error).message}`);
                       }
                     }}
-                    className="rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                    className="glass-pill rounded-full px-3.5 py-1.5 font-medium text-foreground hover:border-glow/40"
                   >
                     Promote Active
                   </button>
                 </div>
               ))}
             </div>
-            <pre className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-800 overflow-x-auto">
+            <pre className="glass-panel rounded-3xl p-5 font-mono text-xs text-muted-foreground overflow-x-auto">
               Verified Datasets: {JSON.stringify(datasets, null, 2)}
             </pre>
           </section>
         )}
 
+        {/* PAGE 11: ORGANIZATION SETTINGS */}
         {page === "settings" && (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Organization Settings, API Keys & Tariffs</h2>
-            <div className="rounded-md border border-slate-200 bg-white p-4 space-y-3 text-xs">
-              <div className="font-semibold text-slate-900">Generate Organization Scoped API Key</div>
+          <section className="space-y-5">
+            <Eyebrow>Organization Scoped Credentials &amp; Tariffs</Eyebrow>
+            <div className="glass-panel rounded-3xl p-5 space-y-3 text-xs">
+              <div className="font-medium text-sm text-foreground">Generate Organization Scoped API Key</div>
               <button
                 type="button"
                 onClick={async () => {
@@ -999,13 +1135,13 @@ export default function App() {
                     setOpFeedback(`API key error: ${(err as Error).message}`);
                   }
                 }}
-                className="rounded bg-blue-700 px-3 py-1.5 font-medium text-white hover:bg-blue-800"
+                className="rounded-full bg-brand px-4 py-2 font-medium text-foreground hover:opacity-90"
               >
                 Create Scoped API Key
               </button>
-              {generatedKey && <div className="rounded bg-slate-100 p-2 font-mono">{generatedKey}</div>}
+              {generatedKey && <div className="rounded-xl bg-background/70 border border-hairline p-3 font-mono text-glow">{generatedKey}</div>}
             </div>
-            <pre className="rounded-md border border-slate-200 bg-white p-4 text-xs text-slate-800 overflow-x-auto">
+            <pre className="glass-panel rounded-3xl p-5 font-mono text-xs text-muted-foreground overflow-x-auto">
               Configured Tariffs: {JSON.stringify(tariffs, null, 2)}
             </pre>
           </section>

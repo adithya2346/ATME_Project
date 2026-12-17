@@ -58,7 +58,7 @@ api/
   realtime_routes.py           Mode A/B/C replay & realtime endpoints
   v1_routes.py                 Multi-org auth, PostgreSQL CRUD, ingestion, forecast/personalization jobs, optimization
   nilm_routes.py               Authenticated /api/v1/appliances* & /api/v1/nilm/* endpoints
-frontend/                      React 18 + Vite + TypeScript + Tailwind SPA (11 pages incl. Appliance Intelligence)
+frontend/                      Lovable UI/UX React + Vite + TypeScript + Tailwind SPA (11 live PostgreSQL/FastAPI views, Recharts, zero mocks)
 dashboard/                     Preserved Streamlit + Plotly dashboard (strictly fails closed without fake sample data)
 recommend/                     Tariff assumptions, 4-rule optimization engine & validated savings helpers
 docs/                          Architecture, Task Ledger, Part A & Part B Verification Gates, Pre-upgrade Audit
