@@ -64,13 +64,20 @@ api/
   realtime_routes.py           Mode A/B/C replay & realtime endpoints
   v1_routes.py                 Multi-org auth, PostgreSQL CRUD, ingestion, forecast/personalization jobs, optimization
   nilm_routes.py               Authenticated /api/v1/appliances* & /api/v1/nilm/* endpoints
-frontend/                      Lovable UI/UX React + Vite + TypeScript + Tailwind SPA (11 live PostgreSQL/FastAPI views, Recharts, zero mocks)
-dashboard/                     Preserved Streamlit + Plotly dashboard (strictly fails closed without fake sample data)
+frontend/                      Primary React + Vite + TypeScript + Tailwind SPA (`HttpOnly` cookie auth, URL routing, Recharts, zero mocks)
+dashboard/                     Preserved Member 3 Streamlit + Plotly alternate demo UI (strictly fails closed without fake sample data)
 recommend/                     Tariff assumptions, 4-rule optimization engine & validated savings helpers
 docs/                          Architecture, Task Ledger, Part A & Part B Verification Gates, Pre-upgrade Audit
 data/ & model/                 Preserved Member 1 Hog BDG2 datasets, contracts, and SHA-256 verified models
 tests/                         API, recommendation, real-time, PostgreSQL, Part A Universal, and Part B NILM suites
 ```
+
+### UI Surfaces & Ownership Roles
+
+| Surface | Entrypoint | Status & Intended Use |
+| :--- | :--- | :--- |
+| **Primary Web UI (React 19 + Vite SPA)** | `frontend/` (`http://127.0.0.1:5173/`, HTTPS staging `https://localhost:8443/`) | **Primary platform UI** — `HttpOnly` cookie + CSRF auth, URL routing (`/app/*`), PostgreSQL multi-org workspace, sequential AI Energy Intelligence pipeline (XGBoost -> NILM -> Recommendations), NILM, anomaly & report workflows. |
+| **Alternate Demo UI (Streamlit)** | `dashboard/app.py` (`http://127.0.0.1:8501/`) | **Alternate Member 3 hackathon/demo UI** — preserved read-only Plotly showcase over `/buildings`, `/forecast`, `/recommendations`, `/metrics` and offline CSV artifacts (`./start_app.ps1 -Ui Streamlit`). |
 
 ## Dataset, attribution and acquisition modes
 

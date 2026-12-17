@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import hmac
 import io
 import json
 import math
@@ -142,45 +143,111 @@ def get_pg_session() -> Iterator[Session]:
         session.close()
 
 
+SESSION_COOKIE_NAME = "energix_session"
+CSRF_COOKIE_NAME = "energix_csrf"
+_MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+_DEV_HTTP_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
+
+
+def _is_production_env() -> bool:
+    return (os.getenv("ENERGIX_ENV") or "").strip().lower() == "production"
+
+
+def _should_use_secure_cookie(request: Request) -> bool:
+    """Default Secure=True; explicit dev-only HTTP exception for local development hosts."""
+    if _is_production_env():
+        return True
+    explicit = (os.getenv("ENERGIX_COOKIE_SECURE") or "").strip().lower()
+    if explicit in {"1", "true", "yes"}:
+        return True
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if request.url.scheme == "https" or forwarded_proto == "https":
+        return True
+    host = (request.url.hostname or "").strip().lower()
+    if host in _DEV_HTTP_HOSTS:
+        return False
+    return True
+
+
+def _set_auth_cookies(response: Response, request: Request, token: str) -> str:
+    """Set HttpOnly session cookie + rotatable double-submit CSRF cookie (fixes session fixation)."""
+    secure = _should_use_secure_cookie(request)
+    csrf_token = secrets.token_urlsafe(32)
+    max_age = 240 * 60
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+        max_age=max_age,
+    )
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=csrf_token,
+        httponly=False,
+        secure=secure,
+        samesite="lax",
+        path="/",
+        max_age=max_age,
+    )
+    return csrf_token
+
+
+def _clear_auth_cookies(response: Response, request: Request) -> None:
+    secure = _should_use_secure_cookie(request)
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", samesite="lax", secure=secure, httponly=True)
+    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/", samesite="lax", secure=secure, httponly=False)
+
+
 class AuthContext(BaseModel):
     actor_id: str
     org_id: str
     role: str
-    credential_type: str  # jwt | org_api_key | server_api_key
+    credential_type: str  # jwt | cookie_jwt | org_api_key | server_api_key
+    email: str | None = None
+    full_name: str | None = None
+
+
+def _decode_and_check_jwt(token: str, session: Session) -> dict[str, Any]:
+    try:
+        claims = decode_access_token(token)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid or expired session token: {exc}",
+        ) from exc
+    tok_key = str(claims.get("jti") or token)
+    tok_hash = hashlib.sha256(tok_key.encode("utf-8")).hexdigest()
+    if session.get(RevokedToken, tok_hash) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session token has been logged out / revoked.",
+        )
+    return claims
 
 
 def require_auth(
+    request: Request,
     authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> AuthContext:
-    """Authenticate caller via JWT Bearer token, PostgreSQL org-scoped API key, or server API key."""
+    """Authenticate caller via Bearer JWT, PostgreSQL/server X-API-Key, or HttpOnly cookie + CSRF."""
     if authorization and authorization.strip().lower().startswith("bearer "):
         token = authorization.strip()[7:].strip()
-        try:
-            claims = decode_access_token(token)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Invalid or expired Bearer token: {exc}",
-            ) from exc
-        tok_key = str(claims.get("jti") or token)
-        tok_hash = hashlib.sha256(tok_key.encode("utf-8")).hexdigest()
-        if session.get(RevokedToken, tok_hash) is not None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Session token has been logged out / revoked.",
-            )
+        claims = _decode_and_check_jwt(token, session)
         return AuthContext(
             actor_id=str(claims["sub"]),
             org_id=str(claims["org_id"]),
             role=str(claims.get("role", "member")),
             credential_type="jwt",
+            email=str(claims["email"]) if claims.get("email") else None,
         )
 
     if x_api_key and x_api_key.strip():
         raw_k = x_api_key.strip()
-        # Check PostgreSQL org-scoped API keys first
         k_hash = hash_api_key(raw_k)
         key_rec = session.scalar(
             select(ApiKeyRecord).where(ApiKeyRecord.key_hash == k_hash, ApiKeyRecord.is_active.is_(True))
@@ -192,7 +259,6 @@ def require_auth(
                 role="operator",
                 credential_type="org_api_key",
             )
-        # Check configured server ENERGIX_API_KEY mapped explicitly to org_default
         rt_cfg = load_config()
         if rt_cfg.api_key and raw_k == rt_cfg.api_key:
             return AuthContext(
@@ -203,9 +269,28 @@ def require_auth(
             )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid X-API-Key.")
 
+    cookie_token = (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+    if cookie_token:
+        claims = _decode_and_check_jwt(cookie_token, session)
+        if request.method.upper() in _MUTATING_METHODS:
+            csrf_cookie = (request.cookies.get(CSRF_COOKIE_NAME) or "").strip()
+            csrf_header = (request.headers.get("x-csrf-token") or "").strip()
+            if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="CSRF verification failed: missing or invalid X-CSRF-Token.",
+                )
+        return AuthContext(
+            actor_id=str(claims["sub"]),
+            org_id=str(claims["org_id"]),
+            role=str(claims.get("role", "member")),
+            credential_type="cookie_jwt",
+            email=str(claims["email"]) if claims.get("email") else None,
+        )
+
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication required: supply Bearer JWT token or X-API-Key.",
+        detail="Authentication required: supply valid session cookie, Bearer JWT, or X-API-Key.",
     )
 
 
@@ -310,7 +395,13 @@ def v1_health_db(session: Session = Depends(get_pg_session, scope="function")) -
 
 
 @v1_router.post("/auth/register")
-def v1_register(body: RegisterUserRequest, request: Request, session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
+def v1_register(
+    body: RegisterUserRequest,
+    request: Request,
+    response: Response,
+    x_auth_transport: str | None = Header(default=None, alias="X-Auth-Transport"),
+    session: Session = Depends(get_pg_session, scope="function"),
+) -> dict[str, Any]:
     _enforce_auth_rate_limit(request)
     email_norm = body.email.strip().lower()
     if session.scalar(select(User).where(User.email == email_norm)) is not None:
@@ -342,15 +433,32 @@ def v1_register(body: RegisterUserRequest, request: Request, session: Session = 
         )
     )
     token = create_access_token(user_id=user_id, email=email_norm, org_id=org_id, role="owner")
+    csrf_token = _set_auth_cookies(response, request, token)
+    user_payload = {
+        "id": user_id,
+        "email": email_norm,
+        "full_name": body.full_name.strip(),
+        "org_id": org_id,
+        "role": "owner",
+    }
+    if (x_auth_transport or "").strip().lower() == "cookie":
+        return {"token_type": "cookie", "csrf_token": csrf_token, "user": user_payload}
     return {
         "access_token": token,
         "token_type": "bearer",
-        "user": {"id": user_id, "email": email_norm, "full_name": body.full_name.strip(), "org_id": org_id, "role": "owner"},
+        "csrf_token": csrf_token,
+        "user": user_payload,
     }
 
 
 @v1_router.post("/auth/login")
-def v1_login(body: LoginRequest, request: Request, session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
+def v1_login(
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    x_auth_transport: str | None = Header(default=None, alias="X-Auth-Transport"),
+    session: Session = Depends(get_pg_session, scope="function"),
+) -> dict[str, Any]:
     _enforce_auth_rate_limit(request)
     email_norm = body.email.strip().lower()
     user = session.scalar(select(User).where(User.email == email_norm, User.is_active.is_(True)))
@@ -360,33 +468,78 @@ def v1_login(body: LoginRequest, request: Request, session: Session = Depends(ge
     if mem is None:
         raise HTTPException(status_code=403, detail="User is not assigned to an organization.")
     token = create_access_token(user_id=user.id, email=user.email, org_id=mem.organization_id, role=mem.role)
+    csrf_token = _set_auth_cookies(response, request, token)
+    user_payload = {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "org_id": mem.organization_id,
+        "role": mem.role,
+    }
+    if (x_auth_transport or "").strip().lower() == "cookie":
+        return {"token_type": "cookie", "csrf_token": csrf_token, "user": user_payload}
     return {
         "access_token": token,
         "token_type": "bearer",
-        "user": {"id": user.id, "email": user.email, "full_name": user.full_name, "org_id": mem.organization_id, "role": mem.role},
+        "csrf_token": csrf_token,
+        "user": user_payload,
     }
 
 
 @v1_router.get("/auth/me")
-def v1_me(ctx: AuthContext = Depends(require_auth)) -> AuthContext:
-    return ctx
+def v1_me(
+    request: Request,
+    response: Response,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session, scope="function"),
+) -> AuthContext:
+    user_rec = session.get(User, ctx.actor_id) if ctx.credential_type in {"jwt", "cookie_jwt"} else None
+    if ctx.credential_type == "cookie_jwt" and not (request.cookies.get(CSRF_COOKIE_NAME) or "").strip():
+        response.set_cookie(
+            key=CSRF_COOKIE_NAME,
+            value=secrets.token_urlsafe(32),
+            httponly=False,
+            secure=_should_use_secure_cookie(request),
+            samesite="lax",
+            path="/",
+            max_age=240 * 60,
+        )
+    return AuthContext(
+        actor_id=ctx.actor_id,
+        org_id=ctx.org_id,
+        role=ctx.role,
+        credential_type=ctx.credential_type,
+        email=user_rec.email if user_rec else ctx.email,
+        full_name=user_rec.full_name if user_rec else ctx.full_name,
+    )
 
 
 @v1_router.post("/auth/logout")
 def v1_logout(
+    request: Request,
+    response: Response,
     authorization: str | None = Header(default=None),
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    raw_jwt: str | None = None
     if authorization and authorization.strip().lower().startswith("bearer "):
-        token = authorization.strip()[7:].strip()
-        claims = decode_access_token(token)
-        tok_key = str(claims.get("jti") or token)
-        tok_hash = hashlib.sha256(tok_key.encode("utf-8")).hexdigest()
-        exp_ts = claims.get("exp")
-        exp_dt = datetime.fromtimestamp(float(exp_ts), tz=timezone.utc) if exp_ts else None
-        if session.get(RevokedToken, tok_hash) is None:
-            session.add(RevokedToken(token_hash=tok_hash, expires_at_utc=exp_dt))
+        raw_jwt = authorization.strip()[7:].strip()
+    elif (request.cookies.get(SESSION_COOKIE_NAME) or "").strip():
+        raw_jwt = (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+
+    if raw_jwt:
+        try:
+            claims = decode_access_token(raw_jwt)
+            tok_key = str(claims.get("jti") or raw_jwt)
+            tok_hash = hashlib.sha256(tok_key.encode("utf-8")).hexdigest()
+            exp_ts = claims.get("exp")
+            exp_dt = datetime.fromtimestamp(float(exp_ts), tz=timezone.utc) if exp_ts else None
+            if session.get(RevokedToken, tok_hash) is None:
+                session.add(RevokedToken(token_hash=tok_hash, expires_at_utc=exp_dt))
+        except Exception:
+            pass
+    _clear_auth_cookies(response, request)
     return {"status": "logged_out", "actor_id": ctx.actor_id}
 
 

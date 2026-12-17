@@ -11,13 +11,14 @@ afterEach(() => {
 });
 
 it("displays guided onboarding checklist, navigates tabs, and clears session on sign out", async () => {
-  localStorage.setItem(
-    "energix_session",
-    JSON.stringify({
-      token: "tok-123",
-      user: { id: "u1", email: "lead@energix.test", full_name: "Deekshith", org_id: "org1", role: "owner" },
-    })
-  );
+  vi.spyOn(api, "me").mockResolvedValue({
+    actor_id: "u1",
+    org_id: "org1",
+    role: "owner",
+    credential_type: "cookie_jwt",
+    email: "lead@energix.test",
+    full_name: "Deekshith",
+  });
   vi.spyOn(api, "dbHealth").mockResolvedValue({ database: "postgresql", status: "ok", buildings: 1, readings: 240 });
   vi.spyOn(api, "historicalMetrics").mockResolvedValue({ mape: 9.673, baseline_mape: 11.887 });
   vi.spyOn(api, "listBuildings").mockResolvedValue({
@@ -64,7 +65,7 @@ it("displays guided onboarding checklist, navigates tabs, and clears session on 
   expect(await screen.findByText(/9\.673%/)).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-  await waitFor(() => expect(logoutSpy).toHaveBeenCalledWith("tok-123"));
+  await waitFor(() => expect(logoutSpy).toHaveBeenCalledWith("cookie:org1:u1"));
   expect(localStorage.getItem("energix_session")).toBeNull();
   expect(await screen.findByRole("button", { name: "Access Live Platform" })).toBeInTheDocument();
 });

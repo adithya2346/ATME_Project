@@ -166,13 +166,14 @@ it("Workflow B, D, F & H: handles denied permission, manual curated vs label-onl
 });
 
 it("Workflow G & I: integrates inside App, preserves existing energy navigation, and clears location on logout", async () => {
-  localStorage.setItem(
-    "energix_session",
-    JSON.stringify({
-      token: "tok-app",
-      user: { id: "u1", email: "lead@energix.test", full_name: "Deekshith", org_id: "org1", role: "owner" },
-    })
-  );
+  vi.spyOn(api, "me").mockResolvedValue({
+    actor_id: "u1",
+    org_id: "org1",
+    role: "owner",
+    credential_type: "cookie_jwt",
+    email: "lead@energix.test",
+    full_name: "Deekshith",
+  });
   vi.spyOn(api, "dbHealth").mockResolvedValue({ database: "postgresql", status: "ok", buildings: 1, readings: 240 });
   vi.spyOn(api, "historicalMetrics").mockResolvedValue({ mape: 9.673, baseline_mape: 11.887 });
   vi.spyOn(api, "listBuildings").mockResolvedValue({

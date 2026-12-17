@@ -2,13 +2,17 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { ApiError, api } from "../lib/api";
 import {
   GEOLOCATION_REFRESH_COOLDOWN_MS,
-  GeolocationRequestError,
   isGeolocationSupported,
   isSecureGeolocationContext,
   queryGeolocationPermission,
   requestBrowserCurrentPosition,
   validateCoordinates,
 } from "../lib/locationService";
+import {
+  applyGeolocationFailure,
+  buildCuratedLocationState,
+  createInitialLocationState,
+} from "../lib/locationWeatherHelpers";
 import type { WeatherService } from "../lib/weatherService";
 import type { CuratedLocation, LocationState, NormalizedWeather, WeatherStatus } from "../types/locationWeather";
 
@@ -18,29 +22,6 @@ function loadWeatherServiceModule(): Promise<typeof import("../lib/weatherServic
     weatherServiceModulePromise = import("../lib/weatherService");
   }
   return weatherServiceModulePromise;
-}
-
-function createInitialLocationState(revision = 0): LocationState {
-  return {
-    status: "idle",
-    source: null,
-    latitude: null,
-    longitude: null,
-    accuracyMeters: null,
-    positionTimestampMs: null,
-    placeLabel: null,
-    city: null,
-    region: null,
-    country: null,
-    countryCode: null,
-    permissionState: "prompt",
-    geocodingStatus: "idle",
-    approximate: false,
-    errorCode: null,
-    errorMessage: null,
-    revision,
-    weatherAuthorized: false,
-  };
 }
 
 export interface LocationWeatherContextValue {
@@ -84,9 +65,7 @@ export function LocationWeatherProvider({
     if (injectedWeatherService) return injectedWeatherService;
     if (!defaultServiceRef.current) {
       const mod = await loadWeatherServiceModule();
-      if (!defaultServiceRef.current) {
-        defaultServiceRef.current = new mod.WeatherService();
-      }
+      if (!defaultServiceRef.current) defaultServiceRef.current = new mod.WeatherService();
     }
     return defaultServiceRef.current;
   }, [injectedWeatherService]);
@@ -122,13 +101,9 @@ export function LocationWeatherProvider({
     setWeather(null);
     setWeatherStatus("idle");
     setWeatherError(null);
-    setLocation({
-      ...createInitialLocationState(revisionRef.current),
-      status: "cleared",
-    });
+    setLocation({ ...createInitialLocationState(revisionRef.current), status: "cleared" });
   }, [clearCachedWeather]);
 
-  // Reset all in-memory coordinates, location metadata, cache, and weather whenever auth token clears/changes (logout/switch user)
   const prevTokenRef = useRef<string | null>(token);
   useEffect(() => {
     if (prevTokenRef.current !== token) {
@@ -165,7 +140,6 @@ export function LocationWeatherProvider({
       }
 
       if (!mountedRef.current || revisionRef.current !== rev || ac.signal.aborted) return;
-
       try {
         const res = await svc.getCurrentWeather(lat, lng, { forceRefresh, signal: ac.signal });
         if (!mountedRef.current || revisionRef.current !== rev || ac.signal.aborted) return;
@@ -196,7 +170,6 @@ export function LocationWeatherProvider({
     [getWeatherService]
   );
 
-  // Foreground weather sync ONLY when user authorized weather and verified coordinates exist
   useEffect(() => {
     if (
       location.weatherAuthorized &&
@@ -210,15 +183,8 @@ export function LocationWeatherProvider({
 
   const refreshWeather = useCallback(
     async (options?: { force?: boolean }) => {
-      if (location.latitude === null || location.longitude === null || !location.weatherAuthorized) {
-        return;
-      }
-      await fetchWeatherForLocation(
-        location.revision,
-        location.latitude,
-        location.longitude,
-        options?.force ?? true
-      );
+      if (location.latitude === null || location.longitude === null || !location.weatherAuthorized) return;
+      await fetchWeatherForLocation(location.revision, location.latitude, location.longitude, options?.force ?? true);
     },
     [fetchWeatherForLocation, location.latitude, location.longitude, location.revision, location.weatherAuthorized]
   );
@@ -234,25 +200,24 @@ export function LocationWeatherProvider({
       try {
         const res = await api.reverseGeocode(token, { latitude: lat, longitude: lng });
         if (!mountedRef.current || revisionRef.current !== rev) return;
-        setLocation((prev) => {
-          if (prev.revision !== rev) return prev;
-          return {
-            ...prev,
-            city: res.city,
-            region: res.region,
-            country: res.country,
-            countryCode: res.country_code,
-            placeLabel: res.place_label || prev.placeLabel,
-            geocodingStatus: res.status === "ok" ? "success" : "failed",
-          };
-        });
+        setLocation((prev) =>
+          prev.revision === rev
+            ? {
+                ...prev,
+                city: res.city,
+                region: res.region,
+                country: res.country,
+                countryCode: res.country_code,
+                placeLabel: res.place_label || prev.placeLabel,
+                geocodingStatus: res.status === "ok" ? "success" : "failed",
+              }
+            : prev
+        );
       } catch (err) {
         if (!mountedRef.current || revisionRef.current !== rev) return;
         const isUnconfigured = err instanceof ApiError && err.status === 503;
         setLocation((prev) =>
-          prev.revision === rev
-            ? { ...prev, geocodingStatus: isUnconfigured ? "unconfigured" : "failed" }
-            : prev
+          prev.revision === rev ? { ...prev, geocodingStatus: isUnconfigured ? "unconfigured" : "failed" } : prev
         );
       }
     },
@@ -271,7 +236,6 @@ export function LocationWeatherProvider({
         }));
         return;
       }
-
       if (!isSecureGeolocationContext()) {
         setLocation((prev) => ({
           ...prev,
@@ -311,7 +275,6 @@ export function LocationWeatherProvider({
       lastGpsAttemptRef.current = now;
       const rev = ++revisionRef.current;
       const authorizeWeather = options?.authorizeWeather ?? true;
-
       setLocation((prev) => ({
         ...prev,
         status: "requesting",
@@ -325,7 +288,6 @@ export function LocationWeatherProvider({
         const pos = await requestBrowserCurrentPosition();
         if (!mountedRef.current || revisionRef.current !== rev) return;
         inFlightRef.current = false;
-
         setLocation((prev) => ({
           ...prev,
           status: "granted",
@@ -347,36 +309,11 @@ export function LocationWeatherProvider({
           revision: rev,
           weatherAuthorized: authorizeWeather,
         }));
-
         void runReverseGeocode(rev, pos.latitude, pos.longitude);
       } catch (err) {
         if (!mountedRef.current || revisionRef.current !== rev) return;
         inFlightRef.current = false;
-
-        if (err instanceof GeolocationRequestError) {
-          const nextStatus =
-            err.code === "PERMISSION_DENIED"
-              ? "denied"
-              : err.code === "TIMEOUT"
-              ? "timeout"
-              : "unavailable";
-          setLocation((prev) => ({
-            ...prev,
-            status: nextStatus,
-            permissionState: err.code === "PERMISSION_DENIED" ? "denied" : prev.permissionState,
-            errorCode: err.code,
-            errorMessage: err.message,
-            revision: rev,
-          }));
-        } else {
-          setLocation((prev) => ({
-            ...prev,
-            status: "unavailable",
-            errorCode: "POSITION_UNAVAILABLE",
-            errorMessage: "Unable to determine device position.",
-            revision: rev,
-          }));
-        }
+        setLocation((prev) => applyGeolocationFailure(prev, err, rev));
       }
     },
     [cooldownMs, runReverseGeocode]
@@ -388,32 +325,11 @@ export function LocationWeatherProvider({
     inFlightRef.current = false;
     const rev = ++revisionRef.current;
     setWeather(null);
-    setLocation({
-      ...createInitialLocationState(rev),
-      status: "manual",
-      source: "manual",
-      latitude: valid.latitude,
-      longitude: valid.longitude,
-      accuracyMeters: null,
-      positionTimestampMs: Date.now(),
-      placeLabel: preset.label,
-      city: preset.city,
-      region: preset.region,
-      country: preset.country,
-      countryCode: preset.countryCode,
-      geocodingStatus: "success",
-      approximate: false,
-      revision: rev,
-      weatherAuthorized: authorizeWeather,
-    });
+    setLocation(buildCuratedLocationState(preset, valid.latitude, valid.longitude, rev, authorizeWeather));
   }, []);
 
   const selectManualCoordinates = useCallback(
-    async (
-      latitude: number,
-      longitude: number,
-      options?: { label?: string; authorizeWeather?: boolean }
-    ) => {
+    async (latitude: number, longitude: number, options?: { label?: string; authorizeWeather?: boolean }) => {
       const valid = validateCoordinates(latitude, longitude);
       if (!valid) {
         setLocation((prev) => ({
@@ -425,7 +341,6 @@ export function LocationWeatherProvider({
       }
       inFlightRef.current = false;
       const rev = ++revisionRef.current;
-      const authorizeWeather = options?.authorizeWeather ?? true;
       setWeather(null);
       setLocation({
         ...createInitialLocationState(rev),
@@ -437,11 +352,9 @@ export function LocationWeatherProvider({
         placeLabel: options?.label?.trim() || null,
         geocodingStatus: token ? "pending" : "idle",
         revision: rev,
-        weatherAuthorized: authorizeWeather,
+        weatherAuthorized: options?.authorizeWeather ?? true,
       });
-      if (token) {
-        await runReverseGeocode(rev, valid.latitude, valid.longitude);
-      }
+      if (token) await runReverseGeocode(rev, valid.latitude, valid.longitude);
     },
     [runReverseGeocode, token]
   );
@@ -451,7 +364,6 @@ export function LocationWeatherProvider({
     if (!cleaned) return;
     inFlightRef.current = false;
     const rev = ++revisionRef.current;
-    // Free-text city without verified coordinates must NEVER invent coordinates or trigger weather fetching
     setWeather(null);
     setLocation({
       ...createInitialLocationState(rev),
@@ -488,8 +400,6 @@ export function LocationWeatherProvider({
 
 export function useLocationWeather(): LocationWeatherContextValue {
   const ctx = useContext(LocationWeatherContext);
-  if (!ctx) {
-    throw new Error("useLocationWeather must be used within LocationWeatherProvider");
-  }
+  if (!ctx) throw new Error("useLocationWeather must be used within LocationWeatherProvider");
   return ctx;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Database } from "lucide-react";
 import { api } from "../lib/api";
+import { PageHeader } from "../components/ui/Primitives";
 
 export interface ModelsPageProps {
   token: string;
@@ -31,16 +32,22 @@ export default function ModelsPage({ token, userRole, models, datasets, onRefres
 
   return (
     <div className="space-y-6">
+      <PageHeader
+        eyebrow="ADMIN & PROVENANCE"
+        title="Model Registry, Benchmarks & Datasets"
+        subtitle="Inspect chronological & unseen holdout errors, SHA-256 artifact digests, licensed dataset provenance, and background training jobs."
+      />
+
       {(msg || err) && (
-        <div role={err ? "alert" : "status"} className={`rounded-2xl border px-4 py-3 text-xs ${err ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-glow/40 bg-glow/10 text-glow"}`}>
+        <div role={err ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-xs ${err ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-glow/40 bg-glow/10 text-glow"}`}>
           {err || msg}
         </div>
       )}
 
       {seen && unseen && (
-        <div className="glass-panel rounded-3xl p-5 space-y-4">
+        <section aria-label="Forecasting Benchmarks" className="glass-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Database className="size-4 text-glow" />
+            <Database className="size-4 text-glow" aria-hidden="true" />
             <div>
               <h2 className="text-base font-semibold">Verified Forecasting Model Benchmarks (Chronological &amp; Unseen Holdout)</h2>
               <p className="text-xs text-muted-foreground">
@@ -53,12 +60,12 @@ export default function ModelsPage({ token, userRole, models, datasets, onRefres
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-hairline text-muted-foreground">
-                  <th className="py-2 pr-3">Model</th>
-                  <th className="py-2 pr-3">Seen WAPE</th>
-                  <th className="py-2 pr-3">Seen MAE</th>
-                  <th className="py-2 pr-3">Unseen WAPE</th>
-                  <th className="py-2 pr-3">Unseen MAE</th>
-                  <th className="py-2">Latency (ms/10k)</th>
+                  <th scope="col" className="py-2 pr-3">Model</th>
+                  <th scope="col" className="py-2 pr-3">Seen WAPE</th>
+                  <th scope="col" className="py-2 pr-3">Seen MAE</th>
+                  <th scope="col" className="py-2 pr-3">Unseen WAPE</th>
+                  <th scope="col" className="py-2 pr-3">Unseen MAE</th>
+                  <th scope="col" className="py-2">Latency (ms/10k)</th>
                 </tr>
               </thead>
               <tbody>
@@ -77,41 +84,41 @@ export default function ModelsPage({ token, userRole, models, datasets, onRefres
           </div>
 
           {singleVs && (
-            <div className="grid gap-3 md:grid-cols-4 text-xs">
+            <dl className="grid gap-3 md:grid-cols-4 text-xs">
               <div className="rounded-xl border border-hairline p-3">
-                <div className="text-muted-foreground">Single-Building XGBoost (mean WAPE)</div>
-                <div className="mt-1 font-semibold">{String(singleVs.single_building_xgboost_mean_wape)}%</div>
+                <dt className="text-muted-foreground">Single-Building XGBoost (mean WAPE)</dt>
+                <dd className="mt-1 font-semibold">{String(singleVs.single_building_xgboost_mean_wape)}%</dd>
               </div>
               <div className="rounded-xl border border-hairline p-3">
-                <div className="text-muted-foreground">Global XGBoost (mean WAPE)</div>
-                <div className="mt-1 font-semibold text-glow">{String(singleVs.global_xgboost_mean_wape)}%</div>
+                <dt className="text-muted-foreground">Global XGBoost (mean WAPE)</dt>
+                <dd className="mt-1 font-semibold text-glow">{String(singleVs.global_xgboost_mean_wape)}%</dd>
               </div>
               <div className="rounded-xl border border-hairline p-3">
-                <div className="text-muted-foreground">Global LightGBM (mean WAPE)</div>
-                <div className="mt-1 font-semibold">{String(singleVs.global_lightgbm_mean_wape)}%</div>
+                <dt className="text-muted-foreground">Global LightGBM (mean WAPE)</dt>
+                <dd className="mt-1 font-semibold">{String(singleVs.global_lightgbm_mean_wape)}%</dd>
               </div>
               <div className="rounded-xl border border-hairline p-3">
-                <div className="text-muted-foreground">Lag-Free Cold-Start (0h history MAE)</div>
-                <div className="mt-1 font-semibold text-amber">{String(coldEval?.unseen_with_area_and_calendar?.mae ?? "-")} kWh</div>
+                <dt className="text-muted-foreground">Lag-Free Cold-Start (0h history MAE)</dt>
+                <dd className="mt-1 font-semibold text-signal">{String(coldEval?.unseen_with_area_and_calendar?.mae ?? "-")} kWh</dd>
               </div>
-            </div>
+            </dl>
           )}
-        </div>
+        </section>
       )}
 
       {clfModels && (
-        <div className="glass-panel rounded-3xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold">5-Fold Site-Disjoint Load Classifier Comparison</h3>
+        <section aria-label="Load Classifier Comparison" className="glass-panel rounded-2xl p-5 space-y-3">
+          <h2 className="text-sm font-semibold">5-Fold Site-Disjoint Load Classifier Comparison</h2>
           <p className="text-xs text-muted-foreground">{String(clf?.known_limitations ?? "")}</p>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-hairline text-muted-foreground">
-                  <th className="py-2 pr-3">Classifier</th>
-                  <th className="py-2 pr-3">Macro F1</th>
-                  <th className="py-2 pr-3">Weighted F1</th>
-                  <th className="py-2 pr-3">Accuracy</th>
-                  <th className="py-2">Selective Macro F1 (&gt;=0.55)</th>
+                  <th scope="col" className="py-2 pr-3">Classifier</th>
+                  <th scope="col" className="py-2 pr-3">Macro F1</th>
+                  <th scope="col" className="py-2 pr-3">Weighted F1</th>
+                  <th scope="col" className="py-2 pr-3">Accuracy</th>
+                  <th scope="col" className="py-2">Selective Macro F1 (&ge;0.55)</th>
                 </tr>
               </thead>
               <tbody>
@@ -127,12 +134,12 @@ export default function ModelsPage({ token, userRole, models, datasets, onRefres
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="glass-panel rounded-3xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold">PostgreSQL Model Registry ({models.length})</h3>
+        <section aria-label="PostgreSQL Model Registry" className="glass-panel rounded-2xl p-5 space-y-3">
+          <h2 className="text-sm font-semibold">PostgreSQL Model Registry ({models.length})</h2>
           <div className="space-y-2 text-xs">
             {models.map((m) => (
               <div key={String(m.model_id)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline p-3">
@@ -155,7 +162,7 @@ export default function ModelsPage({ token, userRole, models, datasets, onRefres
                         setErr((e as Error).message);
                       }
                     }}
-                    className="rounded-lg border border-hairline px-2.5 py-1 hover:border-glow/40"
+                    className="min-h-[34px] rounded-lg border border-hairline px-2.5 py-1 hover:border-glow/40"
                   >
                     Promote
                   </button>
@@ -163,10 +170,10 @@ export default function ModelsPage({ token, userRole, models, datasets, onRefres
               </div>
             ))}
           </div>
-        </div>
+        </section>
 
-        <div className="glass-panel rounded-3xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold">Dataset Catalog &amp; Background Jobs</h3>
+        <section aria-label="Dataset Catalog and Background Jobs" className="glass-panel rounded-2xl p-5 space-y-3">
+          <h2 className="text-sm font-semibold">Dataset Catalog &amp; Background Jobs</h2>
           <div className="space-y-1.5 text-xs">
             {datasets.map((d) => (
               <div key={String(d.dataset_id)} className="rounded-xl border border-hairline p-2.5">
@@ -184,7 +191,7 @@ export default function ModelsPage({ token, userRole, models, datasets, onRefres
               ))}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

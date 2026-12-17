@@ -65,9 +65,9 @@ export default function OnboardingWizard({
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss quick-start guide"
-          className="rounded-lg border border-hairline p-1.5 text-muted-foreground hover:text-foreground"
+          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-hairline p-1.5 text-muted-foreground hover:text-foreground"
         >
-          <X className="size-3.5" />
+          <X className="size-3.5" aria-hidden="true" />
         </button>
       </div>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">

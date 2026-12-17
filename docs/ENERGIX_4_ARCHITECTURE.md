@@ -7,3 +7,7 @@
   - Progressive Personalization (`universal/personalization.py`): chronological holdout gate comparing Local LightGBM, Global Blend, and Ridge Calibration with 1-click rollback.
   - Guided Importer (`universal/importer.py`), Reports (`universal/reports.py`), Consumption Severity (`universal/consumption.py`), Connectors (`universal/connectors.py`), and 5 executable EDA/eval notebooks (`notebooks/01..05`).
 - **Frontend (`frontend/`):** Modular Vite + React 19 SPA with lazy-loaded route modules (`Overview`, `Consumption`, `Reports`, `Forecasting`, `Buildings & Import`, `Live & Replay`, `Insights`, `Circuit NILM`, `Models & Data`, `Settings`), guided onboarding wizard, `@tanstack/react-query` cache cleared on logout, Recharts lazy chunk splitting (`26.24 kB` entry JS), Vitest + Testing Library, and ESLint.
+
+- **UI Roles & Deployment Separation (`F-13`):**
+  - **Primary Web UI (`frontend/`, ports `5173` dev / `8443` Caddy HTTPS staging):** Production-path React + Vite SPA using `HttpOnly` cookie sessions + double-submit CSRF, History API `/app/<page>` URL routing (preventing collisions with backend `/buildings`, `/forecast`, `/replay/*` routes), and full PostgreSQL / AI Energy Intelligence / NILM / Reporting workflows.
+  - **Alternate Demo UI (`dashboard/app.py`, port `8501`):** Preserved Member 3 Streamlit + Plotly hackathon/demo application; kept strictly separate for read-only historical/replay demonstrations (`./start_app.ps1 -Ui Streamlit`).
