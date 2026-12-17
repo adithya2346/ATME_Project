@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
+from sklearn.preprocessing import RobustScaler
 
 
 def detect_anomalies(
@@ -147,29 +148,59 @@ def detect_anomalies(
                     quality_note="ok",
                 )
 
-    # 5. Operational anomaly: IsolationForest multivariate detector (only when >= 48 hours exist)
+    # 5. Operational anomaly: Optimized IsolationForest multivariate detector (only when >= 48 hours exist)
     if len(valid) >= 48:
+        kwh_s = valid["kwh"]
+        roll_med_24 = kwh_s.rolling(24, min_periods=1).median().clip(lower=0.5)
+        roll_med_168 = kwh_s.rolling(168, min_periods=24).median().fillna(roll_med_24).clip(lower=0.5)
+        roll_mean_24 = kwh_s.rolling(24, min_periods=1).mean()
+        roll_std_24 = kwh_s.rolling(24, min_periods=2).std().fillna(1.0).clip(lower=0.5)
+        lag_1 = kwh_s.shift(1).fillna(kwh_s)
+        lag_24 = kwh_s.shift(24).fillna(roll_med_24)
+        lag_168 = kwh_s.shift(168).fillna(roll_med_168)
+        hr = valid["ts"].dt.hour.to_numpy(dtype=float)
+        dw = valid["ts"].dt.dayofweek.to_numpy(dtype=float)
+
         iso_df = pd.DataFrame(
             {
-                "kwh": valid["kwh"],
-                "hour": valid["ts"].dt.hour.astype(float),
-                "dow": valid["ts"].dt.dayofweek.astype(float),
-                "roll24": valid["kwh"].rolling(24, min_periods=6).mean().bfill().ffill(),
-                "diff1": valid["kwh"].diff().fillna(0.0),
+                "norm_kwh": kwh_s / roll_med_168,
+                "ratio_168": (kwh_s + 0.1) / (lag_168 + 0.1),
+                "rolling_z_24": (kwh_s - roll_mean_24) / roll_std_24,
+                "diff1_norm": (kwh_s - lag_1) / roll_med_24,
+                "diff24_norm": (kwh_s - lag_24) / roll_med_24,
+                "hour_sin": np.sin(2.0 * np.pi * hr / 24.0),
+                "hour_cos": np.cos(2.0 * np.pi * hr / 24.0),
+                "dow_sin": np.sin(2.0 * np.pi * dw / 7.0),
+                "dow_cos": np.cos(2.0 * np.pi * dw / 7.0),
+                "weekend": (dw >= 5).astype(float),
             }
         )
-        iso = IsolationForest(contamination=0.02, random_state=42)
-        labels = iso.fit_predict(iso_df)
-        out_idx = valid.index[labels == -1]
+        base_end = int(len(iso_df) * 0.60) if len(iso_df) >= 168 else len(iso_df)
+        scaler = RobustScaler()
+        X_base = scaler.fit_transform(iso_df.iloc[:base_end])
+        X_all = scaler.transform(iso_df)
+
+        iso = IsolationForest(
+            n_estimators=150,
+            max_samples=min(256, len(X_base)),
+            contamination="auto",
+            max_features=0.8,
+            random_state=42,
+        )
+        iso.fit(X_base)
+        base_scores = -iso.decision_function(X_base)
+        all_scores = -iso.decision_function(X_all)
+        tau = float(np.quantile(base_scores, 0.999))
+        out_idx = valid.index[all_scores > tau]
         for idx in out_idx[:15]:
             _add(
                 ts_str=str(valid.loc[idx, "timestamp_utc"]),
                 severity="low",
                 observed=float(valid.loc[idx, "kwh"]),
-                expected=float(iso_df.loc[idx, "roll24"]),
+                expected=float(roll_med_24.loc[idx]),
                 method="isolation_forest",
                 anomaly_class="operational",
-                explanation="Multivariate IsolationForest flagged load/hour/ramp deviation relative to historical patterns (statistical alert, not a hardware fault diagnosis).",
+                explanation="Multivariate IsolationForest (scale-normalized causal features) flagged load/hour/ramp deviation relative to baseline patterns (statistical alert, not a hardware fault diagnosis).",
                 quality_note="ok",
             )
 

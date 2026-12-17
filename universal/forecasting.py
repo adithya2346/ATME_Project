@@ -26,6 +26,7 @@ from universal.preprocessing import PROCESSED_DIR
 UNIVERSAL_ARTIFACTS_DIR = REPO_ROOT / "universal" / "artifacts"
 UNIVERSAL_MODEL_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_lgbm.txt"
 UNIVERSAL_XGB_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_xgb.json"
+UNIVERSAL_XGB_RESIDUAL_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_xgb_residual.json"
 COLDSTART_MODEL_PATH = UNIVERSAL_ARTIFACTS_DIR / "coldstart_lgbm.txt"
 UNIVERSAL_RIDGE_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_ridge.joblib"
 UNIVERSAL_META_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_meta.json"
@@ -77,6 +78,21 @@ UNIVERSAL_FEATURE_COLUMNS: tuple[str, ...] = (
     "log1p_area",
 )
 
+XGB_OPTIMIZED_FEATURE_COLUMNS: tuple[str, ...] = UNIVERSAL_FEATURE_COLUMNS + (
+    "lag_504_norm",
+    "seasonal_3w_median_norm",
+    "ratio_24_168",
+    "diff_24_168_norm",
+    "max_24_norm",
+    "min_24_norm",
+    "hour_sin_weekend",
+    "hour_cos_weekend",
+    "cdd_lag_24",
+    "hdd_lag_24",
+    "doy_sin",
+    "doy_cos",
+)
+
 MIN_WARMUP_HOURS = 192
 MIN_SCALE_KWH = 0.25
 
@@ -114,8 +130,10 @@ def compute_universal_features_for_building(
         local_hours = local_ts.dt.hour
         local_dow = local_ts.dt.dayofweek
         months = local_ts.dt.month
+        doys = local_ts.dt.dayofyear
     else:
         months = ts_utc.dt.month
+        doys = ts_utc.dt.dayofyear
 
     kwh = pd.to_numeric(work["energy_kwh"], errors="coerce").astype(float)
     temp = (
@@ -138,17 +156,25 @@ def compute_universal_features_for_building(
 
     mean_24 = base_24.rolling(24, min_periods=12).mean().to_numpy(dtype=float)
     std_24 = base_24.rolling(24, min_periods=12).std().fillna(0.0).to_numpy(dtype=float)
+    max_24 = base_24.rolling(24, min_periods=12).max().to_numpy(dtype=float)
+    min_24 = base_24.rolling(24, min_periods=12).min().to_numpy(dtype=float)
     mean_72 = base_24.rolling(72, min_periods=24).mean().to_numpy(dtype=float)
     std_168 = base_24.rolling(168, min_periods=72).std().fillna(0.0).to_numpy(dtype=float)
 
     area_val = np.log1p(float(floor_area_m2)) if (floor_area_m2 is not None and math.isfinite(floor_area_m2) and floor_area_m2 > 0) else np.nan
     temp_lag_24 = temp.shift(24).to_numpy(dtype=float)
     temp_diff_24 = (temp.shift(24) - temp.shift(48)).to_numpy(dtype=float)
+    cdd_lag_24 = np.where(np.isfinite(temp_lag_24), np.maximum(temp_lag_24 - 22.0, 0.0), np.nan)
+    hdd_lag_24 = np.where(np.isfinite(temp_lag_24), np.maximum(18.0 - temp_lag_24, 0.0), np.nan)
 
     # Seasonal 3-week median baseline (for baseline benchmark and normalized ratio fallback)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         med_3w = np.nanmedian(np.vstack([lag_168, lag_336, lag_504]), axis=0)
+
+    hour_sin_arr = np.sin(2.0 * np.pi * local_hours.to_numpy(dtype=float) / 24.0)
+    hour_cos_arr = np.cos(2.0 * np.pi * local_hours.to_numpy(dtype=float) / 24.0)
+    weekend_arr = (local_dow.to_numpy(dtype=int) >= 5).astype(float)
 
     out = pd.DataFrame(
         {
@@ -162,11 +188,11 @@ def compute_universal_features_for_building(
             "lag_168": lag_168,
             "seasonal_3w_median": med_3w,
             "domain_code": float(_domain_code(building_category)),
-            "hour_sin": np.sin(2.0 * np.pi * local_hours.to_numpy(dtype=float) / 24.0),
-            "hour_cos": np.cos(2.0 * np.pi * local_hours.to_numpy(dtype=float) / 24.0),
+            "hour_sin": hour_sin_arr,
+            "hour_cos": hour_cos_arr,
             "weekday_sin": np.sin(2.0 * np.pi * local_dow.to_numpy(dtype=float) / 7.0),
             "weekday_cos": np.cos(2.0 * np.pi * local_dow.to_numpy(dtype=float) / 7.0),
-            "weekend": (local_dow.to_numpy(dtype=int) >= 5).astype(float),
+            "weekend": weekend_arr,
             "month_sin": np.sin(2.0 * np.pi * months.to_numpy(dtype=float) / 12.0),
             "month_cos": np.cos(2.0 * np.pi * months.to_numpy(dtype=float) / 12.0),
             "log1p_scale": np.log1p(scale),
@@ -182,6 +208,18 @@ def compute_universal_features_for_building(
             "temp_lag_24": temp_lag_24,
             "temp_diff_24": temp_diff_24,
             "log1p_area": area_val,
+            "lag_504_norm": lag_504 / scale,
+            "seasonal_3w_median_norm": med_3w / scale,
+            "ratio_24_168": (lag_24 + 0.1) / (lag_168 + 0.1),
+            "diff_24_168_norm": (lag_24 - lag_168) / scale,
+            "max_24_norm": max_24 / scale,
+            "min_24_norm": min_24 / scale,
+            "hour_sin_weekend": hour_sin_arr * weekend_arr,
+            "hour_cos_weekend": hour_cos_arr * weekend_arr,
+            "cdd_lag_24": cdd_lag_24,
+            "hdd_lag_24": hdd_lag_24,
+            "doy_sin": np.sin(2.0 * np.pi * doys.to_numpy(dtype=float) / 365.25),
+            "doy_cos": np.cos(2.0 * np.pi * doys.to_numpy(dtype=float) / 365.25),
         }
     )
     return out
@@ -439,13 +477,16 @@ class UniversalForecaster:
         self,
         model_path: Path = UNIVERSAL_MODEL_PATH,
         xgb_path: Path = UNIVERSAL_XGB_PATH,
+        xgb_residual_path: Path = UNIVERSAL_XGB_RESIDUAL_PATH,
         coldstart_path: Path = COLDSTART_MODEL_PATH,
     ) -> None:
         self.model_path = model_path
         self.xgb_path = xgb_path
+        self.xgb_residual_path = xgb_residual_path
         self.coldstart_path = coldstart_path
         self._booster: lgb.Booster | None = None
         self._xgb_model: Any | None = None
+        self._xgb_residual_model: Any | None = None
         self._coldstart_booster: lgb.Booster | None = None
 
     def _get_booster(self) -> lgb.Booster:
@@ -466,6 +507,15 @@ class UniversalForecaster:
             model.load_model(str(self.xgb_path))
             self._xgb_model = model
         return self._xgb_model
+
+    def _get_xgb_residual_model(self) -> Any | None:
+        if self._xgb_residual_model is None and self.xgb_residual_path.exists():
+            import xgboost as xgb
+
+            res_model = xgb.XGBRegressor()
+            res_model.load_model(str(self.xgb_residual_path))
+            self._xgb_residual_model = res_model
+        return self._xgb_residual_model
 
     def _get_coldstart_booster(self) -> lgb.Booster:
         if self._coldstart_booster is None:
@@ -585,7 +635,14 @@ class UniversalForecaster:
         target_df = feat_df[feat_df["timestamp_utc"].isin(set(target_timestamps_utc))].reset_index(drop=True)
         if model_family == "xgboost":
             xgb_model = self._get_xgb_model()
-            ratios = xgb_model.predict(target_df[list(UNIVERSAL_FEATURE_COLUMNS)].astype(float))
+            booster_names = xgb_model.get_booster().feature_names
+            xgb_cols = list(booster_names) if booster_names else list(UNIVERSAL_FEATURE_COLUMNS)
+            ratios = xgb_model.predict(target_df[xgb_cols].astype(float))
+            res_model = self._get_xgb_residual_model()
+            if res_model is not None:
+                res_names = res_model.get_booster().feature_names
+                res_cols = list(res_names) if res_names else list(XGB_OPTIMIZED_FEATURE_COLUMNS)
+                ratios = ratios + res_model.predict(target_df[res_cols].astype(float))
             method_label = "universal_xgboost"
         else:
             booster = self._get_booster()

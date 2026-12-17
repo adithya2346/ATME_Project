@@ -39,6 +39,7 @@ class CausalSeq2PointCNN(nn.Module):
 
     def __init__(self, in_channels: int = 3, window_size: int = WINDOW_SIZE, num_targets: int = 3) -> None:
         super().__init__()
+        self.in_channels = in_channels
         self.window_size = window_size
         self.conv = nn.Sequential(
             nn.Conv1d(in_channels, 32, kernel_size=5, padding=0),
@@ -60,6 +61,69 @@ class CausalSeq2PointCNN(nn.Module):
         pooled_mean = feat.mean(dim=-1)
         latest_step = feat[:, :, -1]
         return self.head(torch.cat([pooled_mean, latest_step], dim=-1))
+
+
+class CausalSeq2PointCNNLSTM(nn.Module):
+    """Enhanced causal 1D-CNN + LSTM with multi-task ON/OFF gate & power regression."""
+
+    def __init__(self, in_channels: int = 8, window_size: int = 90, num_targets: int = 3) -> None:
+        super().__init__()
+        self.in_channels = in_channels
+        self.window_size = window_size
+        self.conv = nn.Sequential(
+            nn.Conv1d(in_channels, 32, kernel_size=5, padding=2),
+            nn.BatchNorm1d(32),
+            nn.GELU(),
+            nn.Conv1d(32, 48, kernel_size=3, padding=1),
+            nn.BatchNorm1d(48),
+            nn.GELU(),
+        )
+        self.lstm = nn.LSTM(input_size=48, hidden_size=64, num_layers=1, batch_first=True)
+        self.shared = nn.Sequential(
+            nn.Linear(64 * 2, 64),
+            nn.GELU(),
+        )
+        self.power_head = nn.Linear(64, num_targets)
+        self.gate_head = nn.Linear(64, num_targets)
+        self.softplus = nn.Softplus(beta=3.0)
+
+    def forward_with_logits(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        feat = self.conv(x)
+        seq = feat.permute(0, 2, 1)
+        lstm_out, _ = self.lstm(seq)
+        pooled_mean = lstm_out.mean(dim=1)
+        latest_step = lstm_out[:, -1, :]
+        h = self.shared(torch.cat([pooled_mean, latest_step], dim=-1))
+        power = self.softplus(self.power_head(h))
+        gate_logits = self.gate_head(h)
+        return power, gate_logits
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        power, gate_logits = self.forward_with_logits(x)
+        return power * torch.sigmoid(gate_logits)
+
+
+def compute_enhanced_nilm_channels(
+    frame: pd.DataFrame, scaler_mean: float, scaler_std: float
+) -> np.ndarray:
+    """Build 8 strictly causal 1-minute signal channels for CausalSeq2PointCNNLSTM."""
+    agg = pd.to_numeric(frame["aggregate_w"], errors="coerce").ffill().fillna(scaler_mean).to_numpy(dtype=np.float32)
+    norm_agg = (agg - float(scaler_mean)) / float(scaler_std)
+
+    s_norm = pd.Series(norm_agg)
+    diff1 = np.diff(norm_agg, prepend=norm_agg[0]).astype(np.float32)
+    roll_std10 = s_norm.rolling(10, min_periods=1).std().fillna(0.0).to_numpy(dtype=np.float32)
+    roll_min30 = s_norm.rolling(30, min_periods=1).min().to_numpy(dtype=np.float32)
+
+    ts = pd.to_datetime(frame["timestamp_utc"], utc=True)
+    hour_frac = (ts.dt.hour + ts.dt.minute / 60.0).to_numpy(dtype=np.float32)
+    hod_sin = np.sin(2.0 * np.pi * hour_frac / 24.0).astype(np.float32)
+    hod_cos = np.cos(2.0 * np.pi * hour_frac / 24.0).astype(np.float32)
+    dow = ts.dt.dayofweek.to_numpy(dtype=np.float32)
+    dow_sin = np.sin(2.0 * np.pi * dow / 7.0).astype(np.float32)
+    dow_cos = np.cos(2.0 * np.pi * dow / 7.0).astype(np.float32)
+
+    return np.stack([norm_agg, diff1, roll_std10, roll_min30, hod_sin, hod_cos, dow_sin, dow_cos], axis=0)
 
 
 class StratifiedEmpiricalBaseline:
@@ -160,33 +224,39 @@ def _sample_balanced_indices(frame: pd.DataFrame, max_samples: int, seed: int = 
 
 
 def predict_frame_with_cnn(
-    model: CausalSeq2PointCNN,
+    model: Any,
     frame: pd.DataFrame,
     scaler_mean: float,
     scaler_std: float,
     batch_size: int = 4096,
     return_raw: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Predict on every row >= WINDOW_SIZE - 1 causally in batches using tensor unfold."""
+    """Predict on every row >= win_size - 1 causally in batches using tensor unfold."""
     model.eval()
+    in_channels = int(getattr(model, "in_channels", 3))
+    win_size = int(getattr(model, "window_size", WINDOW_SIZE))
+
     agg_raw = pd.to_numeric(frame["aggregate_w"], errors="coerce")
     agg = agg_raw.ffill().fillna(scaler_mean).to_numpy(dtype=np.float32)
-    norm_agg = (agg - float(scaler_mean)) / float(scaler_std)
 
-    ts = pd.to_datetime(frame["timestamp_utc"], utc=True)
-    hour_frac = (ts.dt.hour + ts.dt.minute / 60.0).to_numpy(dtype=np.float32)
-    hod_sin = np.sin(2.0 * np.pi * hour_frac / 24.0).astype(np.float32)
-    hod_cos = np.cos(2.0 * np.pi * hour_frac / 24.0).astype(np.float32)
+    if in_channels == 8:
+        series = torch.from_numpy(compute_enhanced_nilm_channels(frame, scaler_mean, scaler_std))
+    else:
+        norm_agg = (agg - float(scaler_mean)) / float(scaler_std)
+        ts = pd.to_datetime(frame["timestamp_utc"], utc=True)
+        hour_frac = (ts.dt.hour + ts.dt.minute / 60.0).to_numpy(dtype=np.float32)
+        hod_sin = np.sin(2.0 * np.pi * hour_frac / 24.0).astype(np.float32)
+        hod_cos = np.cos(2.0 * np.pi * hour_frac / 24.0).astype(np.float32)
+        series = torch.from_numpy(np.stack([norm_agg, hod_sin, hod_cos], axis=0))
 
-    series = torch.from_numpy(np.stack([norm_agg, hod_sin, hod_cos], axis=0))  # [3, T]
-    if series.shape[1] < WINDOW_SIZE:
-        pad = WINDOW_SIZE - series.shape[1]
+    if series.shape[1] < win_size:
+        pad = win_size - 1
         series = torch.nn.functional.pad(series, (pad, 0), mode="replicate")
         start_idx = 0
     else:
-        start_idx = WINDOW_SIZE - 1
+        start_idx = win_size - 1
 
-    windows = series.unfold(dimension=1, size=WINDOW_SIZE, step=1).permute(1, 0, 2).contiguous()  # [N, 3, W]
+    windows = series.unfold(dimension=1, size=win_size, step=1).permute(1, 0, 2).contiguous()
     preds = []
     with torch.no_grad():
         for i in range(0, len(windows), batch_size):
@@ -194,7 +264,7 @@ def predict_frame_with_cnn(
             preds.append(model(batch).cpu().numpy())
     raw_pred = np.concatenate(preds, axis=0) if preds else np.zeros((0, 3), dtype=np.float32)
 
-    if len(frame) < WINDOW_SIZE:
+    if len(frame) < win_size:
         raw_pred = raw_pred[-len(frame):]
         target_agg = agg
         conserved = conserve_energy_predictions(raw_pred, target_agg)
@@ -463,17 +533,26 @@ def train_and_evaluate_nilm(
 
 
 def load_deployed_cnn() -> tuple[Any, dict[str, Any]]:
-    """Load saved CPU-compatible CausalSeq2PointCNN weights and normalization metadata."""
+    """Load saved CPU-compatible NILM weights (CausalSeq2PointCNNLSTM or CausalSeq2PointCNN) and metadata."""
     checkpoint = torch.load(CNN_WEIGHTS_PATH, map_location=torch.device("cpu"), weights_only=True)
-    model = CausalSeq2PointCNN(in_channels=3, window_size=int(checkpoint["window_size"]), num_targets=3)
+    arch = str(checkpoint.get("architecture", "CausalSeq2PointCNN"))
+    win_size = int(checkpoint["window_size"])
+    in_ch = int(checkpoint.get("in_channels", 8 if arch == "CausalSeq2PointCNNLSTM" else 3))
+
+    if arch == "CausalSeq2PointCNNLSTM":
+        model: nn.Module = CausalSeq2PointCNNLSTM(in_channels=in_ch, window_size=win_size, num_targets=3)
+    else:
+        model = CausalSeq2PointCNN(in_channels=in_ch, window_size=win_size, num_targets=3)
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
     target_scale = float(checkpoint["target_scale"])
 
     class _ScaledInferenceModel:
-        def __init__(self, net: CausalSeq2PointCNN, scale: float) -> None:
+        def __init__(self, net: nn.Module, scale: float, channels: int, w_size: int) -> None:
             self.net = net
             self.scale = scale
+            self.in_channels = channels
+            self.window_size = w_size
 
         def eval(self) -> None:
             self.net.eval()
@@ -481,7 +560,7 @@ def load_deployed_cnn() -> tuple[Any, dict[str, Any]]:
         def __call__(self, x: torch.Tensor) -> torch.Tensor:
             return self.net(x) * self.scale
 
-    return _ScaledInferenceModel(model, target_scale), checkpoint
+    return _ScaledInferenceModel(model, target_scale, in_ch, win_size), checkpoint
 
 
 if __name__ == "__main__":

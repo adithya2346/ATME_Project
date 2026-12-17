@@ -1,0 +1,263 @@
+{
+  "generated_at_utc": "2026-12-17T17:38:21.424423+00:00",
+  "buildings": [
+    "Hog_education_Casandra",
+    "Hog_education_Donnie",
+    "Hog_education_Jewel",
+    "UCI_Industrial_SteelPlant",
+    "UCI_Residential_House1"
+  ],
+  "split_rows": {
+    "train": 65873,
+    "val": 13155,
+    "test": 13159
+  },
+  "search_time_s": 21.35,
+  "final_train_time_s": 1.98,
+  "best_cv_mae_kwh": 16.3024,
+  "best_params": {
+    "subsample": 0.75,
+    "reg_lambda": 5.0,
+    "reg_alpha": 1.0,
+    "objective": "reg:absoluteerror",
+    "n_estimators": 350,
+    "min_child_weight": 10,
+    "max_depth": 3,
+    "learning_rate": 0.02,
+    "colsample_bytree": 0.85
+  },
+  "best_iteration": 348,
+  "promoted_to_production": true,
+  "baseline_test_metrics": {
+    "rows": 13159,
+    "mae": 22.9699,
+    "rmse": 80.2266,
+    "nrmse": 41.254,
+    "r2": 0.9483,
+    "wape": 11.811,
+    "smape": 26.901,
+    "mape_pos": 35.429,
+    "zero_actual_rows": 0,
+    "mase": 0.5689,
+    "inference_ms": 18.9
+  },
+  "optimized_val_metrics": {
+    "rows": 13155,
+    "mae": 50.3367,
+    "rmse": 136.8694,
+    "nrmse": 48.416,
+    "r2": 0.9271,
+    "wape": 17.806,
+    "smape": 28.791,
+    "mape_pos": 39.185,
+    "zero_actual_rows": 0,
+    "mase": 0.6495
+  },
+  "optimized_test_metrics": {
+    "rows": 13159,
+    "mae": 22.8175,
+    "rmse": 80.1309,
+    "nrmse": 41.205,
+    "r2": 0.9484,
+    "wape": 11.733,
+    "smape": 26.82,
+    "mape_pos": 35.304,
+    "zero_actual_rows": 0,
+    "mase": 0.5651,
+    "inference_ms": 31.43
+  },
+  "per_building_test": {
+    "Hog_education_Casandra": {
+      "baseline": {
+        "rows": 2415,
+        "mae": 87.512,
+        "rmse": 180.1633,
+        "nrmse": 20.218,
+        "r2": 0.5327,
+        "wape": 9.82,
+        "smape": 8.049,
+        "mape_pos": 8.393,
+        "zero_actual_rows": 0,
+        "mase": 0.5383
+      },
+      "optimized": {
+        "rows": 2415,
+        "mae": 86.899,
+        "rmse": 179.7963,
+        "nrmse": 20.176,
+        "r2": 0.5346,
+        "wape": 9.752,
+        "smape": 7.999,
+        "mape_pos": 8.3,
+        "zero_actual_rows": 0,
+        "mase": 0.5345
+      }
+    },
+    "Hog_education_Donnie": {
+      "baseline": {
+        "rows": 2415,
+        "mae": 12.5469,
+        "rmse": 22.7718,
+        "nrmse": 37.931,
+        "r2": 0.775,
+        "wape": 20.899,
+        "smape": 19.534,
+        "mape_pos": 23.582,
+        "zero_actual_rows": 0,
+        "mase": 0.5791
+      },
+      "optimized": {
+        "rows": 2415,
+        "mae": 12.3849,
+        "rmse": 22.5498,
+        "nrmse": 37.561,
+        "r2": 0.7794,
+        "wape": 20.629,
+        "smape": 19.243,
+        "mape_pos": 22.456,
+        "zero_actual_rows": 0,
+        "mase": 0.5717
+      }
+    },
+    "Hog_education_Jewel": {
+      "baseline": {
+        "rows": 2415,
+        "mae": 7.9393,
+        "rmse": 11.3321,
+        "nrmse": 17.701,
+        "r2": 0.6434,
+        "wape": 12.401,
+        "smape": 13.16,
+        "mape_pos": 14.242,
+        "zero_actual_rows": 0,
+        "mase": 0.5953
+      },
+      "optimized": {
+        "rows": 2415,
+        "mae": 7.8049,
+        "rmse": 11.2602,
+        "nrmse": 17.589,
+        "r2": 0.6479,
+        "wape": 12.191,
+        "smape": 12.924,
+        "mape_pos": 13.939,
+        "zero_actual_rows": 0,
+        "mase": 0.5852
+      }
+    },
+    "UCI_Industrial_SteelPlant": {
+      "baseline": {
+        "rows": 1097,
+        "mae": 35.9527,
+        "rmse": 65.7545,
+        "nrmse": 70.172,
+        "r2": 0.6899,
+        "wape": 38.368,
+        "smape": 41.209,
+        "mape_pos": 95.592,
+        "zero_actual_rows": 0,
+        "mase": 0.7658
+      },
+      "optimized": {
+        "rows": 1097,
+        "mae": 36.13,
+        "rmse": 66.7546,
+        "nrmse": 71.239,
+        "r2": 0.6804,
+        "wape": 38.557,
+        "smape": 41.895,
+        "mape_pos": 97.816,
+        "zero_actual_rows": 0,
+        "mase": 0.7696
+      }
+    },
+    "UCI_Residential_House1": {
+      "baseline": {
+        "rows": 4817,
+        "mae": 0.4162,
+        "rmse": 0.6073,
+        "nrmse": 63.6,
+        "r2": 0.2613,
+        "wape": 43.585,
+        "smape": 43.676,
+        "mape_pos": 51.845,
+        "zero_actual_rows": 0,
+        "mase": 0.7521
+      },
+      "optimized": {
+        "rows": 4817,
+        "mae": 0.4154,
+        "rmse": 0.6068,
+        "nrmse": 63.544,
+        "r2": 0.2626,
+        "wape": 43.508,
+        "smape": 43.587,
+        "mape_pos": 51.759,
+        "zero_actual_rows": 0,
+        "mase": 0.7508
+      }
+    }
+  },
+  "top_15_features": [
+    {
+      "feature": "std_168_norm",
+      "importance": 0.056099
+    },
+    {
+      "feature": "hour_sin_weekend",
+      "importance": 0.052885
+    },
+    {
+      "feature": "weekday_cos",
+      "importance": 0.050881
+    },
+    {
+      "feature": "weekday_sin",
+      "importance": 0.048972
+    },
+    {
+      "feature": "lag_24_norm",
+      "importance": 0.046086
+    },
+    {
+      "feature": "mean_72_norm",
+      "importance": 0.044926
+    },
+    {
+      "feature": "std_24_norm",
+      "importance": 0.038088
+    },
+    {
+      "feature": "lag_336_norm",
+      "importance": 0.032685
+    },
+    {
+      "feature": "month_cos",
+      "importance": 0.032476
+    },
+    {
+      "feature": "hour_cos",
+      "importance": 0.031986
+    },
+    {
+      "feature": "lag_48_norm",
+      "importance": 0.031029
+    },
+    {
+      "feature": "ratio_24_168",
+      "importance": 0.030359
+    },
+    {
+      "feature": "max_24_norm",
+      "importance": 0.030275
+    },
+    {
+      "feature": "doy_cos",
+      "importance": 0.030193
+    },
+    {
+      "feature": "doy_sin",
+      "importance": 0.030071
+    }
+  ]
+}

@@ -1,0 +1,238 @@
+{
+  "generated_at_utc": "2026-12-17T17:39:36.067960+00:00",
+  "search_time_s": 10.14,
+  "train_time_s": 0.243,
+  "best_params": {
+    "n_estimators": 150,
+    "max_samples": 256,
+    "contamination": "auto",
+    "max_features": 0.8,
+    "train_tail_quantile": 0.001
+  },
+  "avg_inference_ms": {
+    "baseline": 130.89,
+    "optimized": 29.65
+  },
+  "overall_test_metrics": {
+    "baseline": {
+      "precision": 0.2366,
+      "recall": 0.866,
+      "f1": 0.3717,
+      "fpr": 0.0155,
+      "confusion_matrix": {
+        "tn": 17177,
+        "fp": 271,
+        "fn": 13,
+        "tp": 84
+      },
+      "roc_auc": 0.9875
+    },
+    "optimized": {
+      "precision": 0.2937,
+      "recall": 0.7629,
+      "f1": 0.4241,
+      "fpr": 0.0102,
+      "confusion_matrix": {
+        "tn": 17270,
+        "fp": 178,
+        "fn": 23,
+        "tp": 74
+      },
+      "roc_auc": 0.9934
+    }
+  },
+  "per_scenario_test": {
+    "baseline": {
+      "point_spikes": {
+        "precision": 0.3239,
+        "recall": 1.0,
+        "f1": 0.4894,
+        "fpr": 0.0138,
+        "confusion_matrix": {
+          "tn": 3438,
+          "fp": 48,
+          "fn": 0,
+          "tp": 23
+        },
+        "roc_auc": 0.9986
+      },
+      "off_hours_waste": {
+        "precision": 0.2817,
+        "recall": 1.0,
+        "f1": 0.4396,
+        "fpr": 0.0146,
+        "confusion_matrix": {
+          "tn": 3438,
+          "fp": 51,
+          "fn": 0,
+          "tp": 20
+        },
+        "roc_auc": 0.9999
+      },
+      "sustained_drift": {
+        "precision": 0.3239,
+        "recall": 0.6389,
+        "f1": 0.4299,
+        "fpr": 0.0138,
+        "confusion_matrix": {
+          "tn": 3425,
+          "fp": 48,
+          "fn": 13,
+          "tp": 23
+        },
+        "roc_auc": 0.97
+      },
+      "abrupt_drop": {
+        "precision": 0.2535,
+        "recall": 1.0,
+        "f1": 0.4045,
+        "fpr": 0.0152,
+        "confusion_matrix": {
+          "tn": 3438,
+          "fp": 53,
+          "fn": 0,
+          "tp": 18
+        },
+        "roc_auc": 0.999
+      },
+      "clean_normal": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.0202,
+        "confusion_matrix": {
+          "tn": 3438,
+          "fp": 71,
+          "fn": 0,
+          "tp": 0
+        },
+        "roc_auc": null
+      }
+    },
+    "optimized": {
+      "point_spikes": {
+        "precision": 0.4035,
+        "recall": 1.0,
+        "f1": 0.575,
+        "fpr": 0.0098,
+        "confusion_matrix": {
+          "tn": 3452,
+          "fp": 34,
+          "fn": 0,
+          "tp": 23
+        },
+        "roc_auc": 0.9995
+      },
+      "off_hours_waste": {
+        "precision": 0.3571,
+        "recall": 1.0,
+        "f1": 0.5263,
+        "fpr": 0.0103,
+        "confusion_matrix": {
+          "tn": 3453,
+          "fp": 36,
+          "fn": 0,
+          "tp": 20
+        },
+        "roc_auc": 0.9994
+      },
+      "sustained_drift": {
+        "precision": 0.3393,
+        "recall": 0.5278,
+        "f1": 0.413,
+        "fpr": 0.0107,
+        "confusion_matrix": {
+          "tn": 3436,
+          "fp": 37,
+          "fn": 17,
+          "tp": 19
+        },
+        "roc_auc": 0.9874
+      },
+      "abrupt_drop": {
+        "precision": 0.25,
+        "recall": 0.6667,
+        "f1": 0.3636,
+        "fpr": 0.0103,
+        "confusion_matrix": {
+          "tn": 3455,
+          "fp": 36,
+          "fn": 6,
+          "tp": 12
+        },
+        "roc_auc": 0.9905
+      },
+      "clean_normal": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.01,
+        "confusion_matrix": {
+          "tn": 3474,
+          "fp": 35,
+          "fn": 0,
+          "tp": 0
+        },
+        "roc_auc": null
+      }
+    }
+  },
+  "unseen_buildings_test": {
+    "Hog_education_Donnie": {
+      "baseline": {
+        "precision": 0.1437,
+        "recall": 0.5258,
+        "f1": 0.2257,
+        "fpr": 0.0174,
+        "confusion_matrix": {
+          "tn": 17144,
+          "fp": 304,
+          "fn": 46,
+          "tp": 51
+        },
+        "roc_auc": 0.8887
+      },
+      "optimized": {
+        "precision": 0.7458,
+        "recall": 0.4536,
+        "f1": 0.5641,
+        "fpr": 0.0009,
+        "confusion_matrix": {
+          "tn": 17433,
+          "fp": 15,
+          "fn": 53,
+          "tp": 44
+        },
+        "roc_auc": 0.971
+      }
+    },
+    "Hog_education_Jewel": {
+      "baseline": {
+        "precision": 0.2394,
+        "recall": 0.8763,
+        "f1": 0.3761,
+        "fpr": 0.0155,
+        "confusion_matrix": {
+          "tn": 17178,
+          "fp": 270,
+          "fn": 12,
+          "tp": 85
+        },
+        "roc_auc": 0.9351
+      },
+      "optimized": {
+        "precision": 0.825,
+        "recall": 0.6804,
+        "f1": 0.7458,
+        "fpr": 0.0008,
+        "confusion_matrix": {
+          "tn": 17434,
+          "fp": 14,
+          "fn": 31,
+          "tp": 66
+        },
+        "roc_auc": 0.999
+      }
+    }
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "generated_at_utc": "2026-12-17T17:51:23.400617+00:00",
+  "window_size_minutes": 90,
+  "selected_candidate": "cnn_lstm_multitask_8ch",
+  "validation_comparison": {
+    "cnn_v2_8ch": {
+      "evaluated_points": 305853,
+      "macro_mae_w": 67.5907,
+      "macro_f1": 0.6667,
+      "conservation_violations": 0,
+      "mean_aggregate_w": 1246.8081,
+      "mean_unallocated_residual_w": 614.5021,
+      "unallocated_residual_share": 0.4929,
+      "per_circuit": {
+        "kitchen_submeter": {
+          "mae_w": 35.4452,
+          "rmse_w": 218.7694,
+          "sae": 0.101276,
+          "on_threshold_w": 120.0,
+          "precision": 0.7292,
+          "recall": 0.6146,
+          "f1": 0.667,
+          "actual_mean_w": 69.2992,
+          "predicted_mean_w": 62.2808
+        },
+        "laundry_submeter": {
+          "mae_w": 63.5765,
+          "rmse_w": 206.5381,
+          "sae": 0.135553,
+          "on_threshold_w": 100.0,
+          "precision": 0.5649,
+          "recall": 0.3095,
+          "f1": 0.3999,
+          "actual_mean_w": 74.5805,
+          "predicted_mean_w": 84.6901
+        },
+        "hvac_water_heater": {
+          "mae_w": 103.7504,
+          "rmse_w": 218.8049,
+          "sae": 0.038177,
+          "on_threshold_w": 150.0,
+          "precision": 0.8851,
+          "recall": 0.9868,
+          "f1": 0.9332,
+          "actual_mean_w": 504.5991,
+          "predicted_mean_w": 485.335
+        }
+      },
+      "train_seconds": 117.32
+    },
+    "lstm_8ch": {
+      "evaluated_points": 305853,
+      "macro_mae_w": 64.2573,
+      "macro_f1": 0.669,
+      "conservation_violations": 0,
+      "mean_aggregate_w": 1246.8081,
+      "mean_unallocated_residual_w": 606.2849,
+      "unallocated_residual_share": 0.4863,
+      "per_circuit": {
+        "kitchen_submeter": {
+          "mae_w": 35.0399,
+          "rmse_w": 219.0218,
+          "sae": 0.071329,
+          "on_threshold_w": 120.0,
+          "precision": 0.7264,
+          "recall": 0.6194,
+          "f1": 0.6687,
+          "actual_mean_w": 69.2992,
+          "predicted_mean_w": 64.3561
+        },
+        "laundry_submeter": {
+          "mae_w": 62.0514,
+          "rmse_w": 199.5168,
+          "sae": 0.148156,
+          "on_threshold_w": 100.0,
+          "precision": 0.6571,
+          "recall": 0.286,
+          "f1": 0.3986,
+          "actual_mean_w": 74.5805,
+          "predicted_mean_w": 85.6301
+        },
+        "hvac_water_heater": {
+          "mae_w": 95.6804,
+          "rmse_w": 219.3335,
+          "sae": 0.027868,
+          "on_threshold_w": 150.0,
+          "precision": 0.9005,
+          "recall": 0.9827,
+          "f1": 0.9398,
+          "actual_mean_w": 504.5991,
+          "predicted_mean_w": 490.537
+        }
+      },
+      "train_seconds": 271.59
+    },
+    "cnn_lstm_multitask_8ch": {
+      "evaluated_points": 305853,
+      "macro_mae_w": 63.4107,
+      "macro_f1": 0.6807,
+      "conservation_violations": 0,
+      "mean_aggregate_w": 1246.8081,
+      "mean_unallocated_residual_w": 616.6006,
+      "unallocated_residual_share": 0.4945,
+      "per_circuit": {
+        "kitchen_submeter": {
+          "mae_w": 31.1976,
+          "rmse_w": 203.7855,
+          "sae": 0.084741,
+          "on_threshold_w": 120.0,
+          "precision": 0.7584,
+          "recall": 0.6336,
+          "f1": 0.6904,
+          "actual_mean_w": 69.2992,
+          "predicted_mean_w": 63.4267
+        },
+        "laundry_submeter": {
+          "mae_w": 58.2517,
+          "rmse_w": 193.9003,
+          "sae": 0.152917,
+          "on_threshold_w": 100.0,
+          "precision": 0.6403,
+          "recall": 0.3084,
+          "f1": 0.4163,
+          "actual_mean_w": 74.5805,
+          "predicted_mean_w": 85.9852
+        },
+        "hvac_water_heater": {
+          "mae_w": 100.7828,
+          "rmse_w": 217.6153,
+          "sae": 0.047173,
+          "on_threshold_w": 150.0,
+          "precision": 0.8904,
+          "recall": 0.9855,
+          "f1": 0.9355,
+          "actual_mean_w": 504.5991,
+          "predicted_mean_w": 480.7956
+        }
+      },
+      "train_seconds": 160.24
+    }
+  },
+  "baseline_test_metrics": {
+    "evaluated_points": 298582,
+    "macro_mae_w": 70.7138,
+    "macro_f1": 0.5336,
+    "conservation_violations": 0,
+    "mean_aggregate_w": 955.7255,
+    "mean_unallocated_residual_w": 524.7071,
+    "unallocated_residual_share": 0.549,
+    "per_circuit": {
+      "kitchen_submeter": {
+        "mae_w": 42.1481,
+        "rmse_w": 247.2383,
+        "sae": 0.429306,
+        "on_threshold_w": 120.0,
+        "precision": 0.7127,
+        "recall": 0.4095,
+        "f1": 0.5202,
+        "actual_mean_w": 56.4358,
+        "predicted_mean_w": 32.2075
+      },
+      "laundry_submeter": {
+        "mae_w": 58.7172,
+        "rmse_w": 231.8749,
+        "sae": 0.692202,
+        "on_threshold_w": 100.0,
+        "precision": 0.4821,
+        "recall": 0.1113,
+        "f1": 0.1808,
+        "actual_mean_w": 60.6653,
+        "predicted_mean_w": 18.6727
+      },
+      "hvac_water_heater": {
+        "mae_w": 111.2759,
+        "rmse_w": 240.3261,
+        "sae": 0.000394,
+        "on_threshold_w": 150.0,
+        "precision": 0.8358,
+        "recall": 0.9743,
+        "f1": 0.8997,
+        "actual_mean_w": 380.2879,
+        "predicted_mean_w": 380.1382
+      }
+    }
+  },
+  "optimized_test_metrics": {
+    "evaluated_points": 298552,
+    "macro_mae_w": 58.7931,
+    "macro_f1": 0.6102,
+    "conservation_violations": 0,
+    "mean_aggregate_w": 955.5732,
+    "mean_unallocated_residual_w": 483.3819,
+    "unallocated_residual_share": 0.5059,
+    "per_circuit": {
+      "kitchen_submeter": {
+        "mae_w": 29.982,
+        "rmse_w": 196.5047,
+        "sae": 0.188609,
+        "on_threshold_w": 120.0,
+        "precision": 0.7789,
+        "recall": 0.5394,
+        "f1": 0.6374,
+        "actual_mean_w": 56.3823,
+        "predicted_mean_w": 45.7481
+      },
+      "laundry_submeter": {
+        "mae_w": 54.2796,
+        "rmse_w": 176.8628,
+        "sae": 0.118662,
+        "on_threshold_w": 100.0,
+        "precision": 0.5381,
+        "recall": 0.1804,
+        "f1": 0.2702,
+        "actual_mean_w": 60.6644,
+        "predicted_mean_w": 67.8629
+      },
+      "hvac_water_heater": {
+        "mae_w": 92.1176,
+        "rmse_w": 208.7905,
+        "sae": 0.056887,
+        "on_threshold_w": 150.0,
+        "precision": 0.8789,
+        "recall": 0.9715,
+        "f1": 0.9229,
+        "actual_mean_w": 380.2091,
+        "predicted_mean_w": 358.5802
+      }
+    }
+  },
+  "inference_latency_ms_per_1k_points": {
+    "baseline_seq2point_cnn": 13.2566,
+    "optimized_winner": 56.0761
+  },
+  "train_seconds": 160.24
+}
