@@ -9,6 +9,7 @@ import {
   Database,
   Factory,
   FileText,
+  House,
   LayoutDashboard,
   LogOut,
   Radio,
@@ -40,6 +41,7 @@ const InsightsPage = lazy(() => import("./pages/InsightsPage"));
 const AppliancesPage = lazy(() => import("./pages/AppliancesPage"));
 const ModelsPage = lazy(() => import("./pages/ModelsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const MyAppliancesPage = lazy(() => import("./pages/MyAppliancesPage"));
 
 export type PageKey =
   | "overview"
@@ -53,7 +55,8 @@ export type PageKey =
   | "replay"
   | "reports"
   | "models"
-  | "settings";
+  | "settings"
+  | "my-appliances";
 
 const NAV_GROUPS: Array<{ group: string; items: Array<{ key: PageKey; label: string; icon: React.ReactNode }> }> = [
   {
@@ -62,6 +65,7 @@ const NAV_GROUPS: Array<{ group: string; items: Array<{ key: PageKey; label: str
       { key: "overview", label: "Overview", icon: <LayoutDashboard className="size-3.5" /> },
       { key: "consumption", label: "Consumption", icon: <BarChart3 className="size-3.5" /> },
       { key: "reports", label: "Reports", icon: <FileText className="size-3.5" /> },
+      { key: "my-appliances", label: "My Appliances", icon: <House className="size-3.5" /> },
     ],
   },
   {
@@ -499,6 +503,7 @@ function Workspace({
               onRefreshAll={refreshOrgLists}
             />
           )}
+          {page === "my-appliances" && <MyAppliancesPage />}
         </Suspense>
       </main>
     </div>
