@@ -349,7 +349,7 @@ python -m pytest -v
 python -m pytest model/tests -v
 ```
 
-The test suite verifies **102** automated tests across all three modules: Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), Member 3 dashboard data-access/header verification (`35` tests), and end-to-end integration/integrity/security/live-Uvicorn tests (`13` tests). See `model/PLAN.md` for Member 1's phase ledger.
+The test suite verifies **123** automated tests across all modules: Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), Member 3 dashboard data-access/UI (`37` tests), original end-to-end integration/security/live-Uvicorn tests (`12` tests), and real-time ingestion/storage/timezone/inference/scheduler/replay/API tests (`20` tests). See `model/PLAN.md` for Member 1's phase ledger.
 
 *Note on pytest warnings:* `starlette.testclient` (`starlette==1.10.0` via `fastapi==0.168.1`) emits one upstream `StarletteDeprecationWarning` requesting `httpx2` when importing `TestClient` with `httpx==0.29.0`; zero deprecation warnings originate from project source code.
 
@@ -374,3 +374,25 @@ state, floor-area feature, verified local holiday calendar, uncertainty interval
 Errors differ substantially by building; percentage errors are sensitive to small loads. Next steps:
 validate raw local-campus data, use origin-available weather forecasts and local calendars, evaluate
 more seasons, and measure savings independently before making reduction claims.
+
+## Real-time ingestion & simulation replay upgrade
+
+The platform now supports three isolated operating modes backed by SQLite WAL persistence (`runtime/energix.sqlite3`, gitignored) and the verified Member 1 LightGBM artifacts without altering any historical CSV/JSON results:
+
+1. **HISTORICAL (`HISTORICAL DATA`):** Serves the verified `2016–2017` BDG2 benchmark and `2018-01-01` forecast from static `data/` artifacts.
+2. **SIMULATION REPLAY (`SIMULATION REPLAY`):** Streams December 2017 BDG2 readings (with a 21-day warm-up) using `model/artifacts/evaluation_model.txt` (`training_cutoff = 2017-12-01`) for strictly out-of-sample dynamic rolling evaluation.
+3. **LIVE (`LIVE` / `LIVE MODE — AWAITING METER DATA`):** Authenticated (`X-API-Key`) hourly JSON/CSV ingestion (`POST /readings`, `POST /readings/csv`), point-in-time revision history, automatic `23:05` local scheduling with missed-run catch-up, versioned immutable forecast runs, rolling metrics, and dynamic recommendations.
+
+### Quick configuration & helper scripts
+
+1. Copy `.env.example` to `.env` (or export environment variables in PowerShell):
+   ```powershell
+   $env:ENERGIX_API_KEY = "replace-with-strong-random-api-key"
+   ```
+2. Run Simulation Replay or Live test ingestion CLI helpers against a running backend (`.\start_app.ps1`):
+   ```powershell
+   python scripts/replay_demo.py --api-key $env:ENERGIX_API_KEY --steps 72 --reset
+   python scripts/ingest_readings.py --api-key $env:ENERGIX_API_KEY --hours 240 --trigger-forecast
+   ```
+
+See [docs/REALTIME_ARCHITECTURE.md](docs/REALTIME_ARCHITECTURE.md), [docs/REALTIME_API.md](docs/REALTIME_API.md), and [docs/REALTIME_VERIFICATION.md](docs/REALTIME_VERIFICATION.md) for full details and honest deployment boundaries.
