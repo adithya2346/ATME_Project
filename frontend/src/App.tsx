@@ -256,6 +256,7 @@ function Workspace({
               loadingForecast={ws.loadingForecast}
               onGenerateForecast={() => void ws.runForecast({})}
               onOpenBuildings={() => navigate("buildings")}
+              onOpenOptimization={() => navigate("optimization")}
             />
           )}
           {page === "energy-intelligence" && (

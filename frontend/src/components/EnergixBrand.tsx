@@ -26,6 +26,14 @@ export function Eyebrow({ children, className = "" }: { children: React.ReactNod
   );
 }
 
+export function VerifiedTag() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-glow/40 bg-glow/10 px-2 py-0.5 font-mono text-[10px] font-medium tracking-[0.14em] text-glow">
+      VERIFIED
+    </span>
+  );
+}
+
 export function StatusBadge({
   label,
   tone = "glow",

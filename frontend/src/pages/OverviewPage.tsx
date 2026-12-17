@@ -41,6 +41,7 @@ export interface OverviewPageProps {
   loadingForecast: boolean;
   onGenerateForecast: () => void;
   onOpenBuildings: () => void;
+  onOpenOptimization?: () => void;
 }
 
 export default function OverviewPage({
@@ -51,6 +52,7 @@ export default function OverviewPage({
   loadingForecast,
   onGenerateForecast,
   onOpenBuildings,
+  onOpenOptimization,
 }: OverviewPageProps) {
   const chartData: ChartPoint[] = useMemo(() => {
     const histPts: ChartPoint[] = readings.slice(-48).map((r) => ({
@@ -70,6 +72,13 @@ export default function OverviewPage({
     if (!forecast?.points.length) return null;
     return forecast.points.reduce((a, b) => (b.predicted_kwh > a.predicted_kwh ? b : a));
   }, [forecast]);
+
+  const expected24hKwh = useMemo(() => {
+    if (!forecast?.points.length) return null;
+    return forecast.points.reduce((acc, p) => acc + p.predicted_kwh, 0);
+  }, [forecast]);
+
+  const latestObserved = readings.length ? readings[readings.length - 1].energy_kwh : null;
 
   const latestProvenance = readings.length
     ? Array.from(new Set(readings.map((r) => r.provenance_class))).join(", ").replaceAll("_", " ").toUpperCase()
@@ -95,8 +104,8 @@ export default function OverviewPage({
               value={
                 peakFc
                   ? `${peakFc.predicted_kwh.toFixed(1)} kWh`
-                  : readings.length
-                  ? `${readings[readings.length - 1].energy_kwh.toFixed(1)} kWh`
+                  : latestObserved !== null
+                  ? `${latestObserved.toFixed(1)} kWh`
                   : "No readings"
               }
               label={
@@ -107,8 +116,14 @@ export default function OverviewPage({
                   : "No verified interval consumption yet"
               }
             />
-            {readings.length > 0 && (
+            {expected24hKwh !== null && (
               <p className="mt-2 text-xs text-muted-foreground">
+                Expected 24h forecast total:{" "}
+                <span className="font-mono text-foreground">{formatKwh(expected24hKwh)}</span>
+              </p>
+            )}
+            {readings.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">
                 Recent {readings.length}h observed total:{" "}
                 <span className="font-mono text-foreground">
                   {formatKwh(readings.reduce((acc, r) => acc + r.energy_kwh, 0))}
@@ -180,20 +195,45 @@ export default function OverviewPage({
         </div>
       </div>
 
-      {histMetrics && (
-        <section aria-label="Historical Benchmark Reference" className="glass-panel rounded-2xl p-5 space-y-3">
+      <section aria-label="Benchmark and Optimization Summary" className="grid gap-5 lg:grid-cols-12">
+        {histMetrics && (
+          <div className="glass-panel rounded-2xl p-5 space-y-3 lg:col-span-8">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Historical Benchmark Reference (Hog Education Cohort)</h2>
+              <p className="text-xs text-muted-foreground">
+                Verified chronological December 2017 benchmark — represents forecasting error reduction ({relativeErrorReduction?.toFixed(2)}%), not measured electricity savings.
+              </p>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <MapeComparisonBar label="LightGBM Model" value={histMetrics.mape} max={histMetrics.baseline_mape} tone="model" />
+              <MapeComparisonBar label="Weekly Baseline" value={histMetrics.baseline_mape} max={histMetrics.baseline_mape} tone="baseline" />
+            </div>
+          </div>
+        )}
+
+        <div className={`glass-panel rounded-2xl p-5 flex flex-col justify-between ${histMetrics ? "lg:col-span-4" : "lg:col-span-12"}`}>
           <div>
-            <h2 className="text-sm font-semibold text-foreground">Historical Benchmark Reference (Hog Education Cohort)</h2>
-            <p className="text-xs text-muted-foreground">
-              Verified chronological December 2017 benchmark — represents forecasting error reduction ({relativeErrorReduction?.toFixed(2)}%), not measured electricity savings.
+            <Eyebrow>Optimization status</Eyebrow>
+            <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+              <span className={`size-2 rounded-full ${forecast?.points?.length ? "bg-glow" : "bg-muted-foreground/60"}`} aria-hidden="true" />
+              {forecast?.points?.length ? "Recommendations ready" : "Awaiting forecast data"}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              Tariff-aware load shifting and anomaly diagnostics activate once observed history and forecasts are present.
             </p>
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <MapeComparisonBar label="LightGBM Model" value={histMetrics.mape} max={histMetrics.baseline_mape} tone="model" />
-            <MapeComparisonBar label="Weekly Baseline" value={histMetrics.baseline_mape} max={histMetrics.baseline_mape} tone="baseline" />
-          </div>
-        </section>
-      )}
+          {onOpenOptimization && (
+            <button
+              type="button"
+              onClick={onOpenOptimization}
+              className="mt-3 min-h-[36px] inline-flex w-fit items-center gap-1.5 rounded-xl border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-glow hover:border-glow/40"
+            >
+              Recommendations &amp; Savings
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </section>
 
       <Suspense fallback={<div className="glass-panel rounded-2xl p-5 text-xs text-muted-foreground">Loading location &amp; weather module…</div>}>
         <LocationWeatherCard selectedBuildingLabel={selectedBuilding?.display_name || selectedBuilding?.building_id} />
