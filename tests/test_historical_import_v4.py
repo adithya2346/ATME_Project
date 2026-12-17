@@ -64,6 +64,7 @@ def test_historical_import_dry_run_execute_idempotent_and_isolated(tmp_path: Pat
             json={
                 "dataset_id": "bdg2_multisite",
                 "source_building_id": "Hog_education_Casandra",
+                "target_building_id": target_id,
                 "limit_hours": 48,
                 "dry_run": True,
             },
@@ -187,8 +188,8 @@ def test_historical_import_dry_run_execute_idempotent_and_isolated(tmp_path: Pat
         "/api/v1/datasets/historical-import",
         headers=h_org2,
         json={
-            "dataset_id": "uci_steel_industry",
-            "source_building_id": "UCI_Industrial_SteelPlant",
+            "dataset_id": "bdg2_multisite",
+            "source_building_id": "Hog_education_Casandra",
             "target_building_id": target_id,
             "limit_hours": 48,
             "dry_run": False,

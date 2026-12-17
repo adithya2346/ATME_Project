@@ -209,6 +209,11 @@ def run_historical_import(
     registry_path: Path = FACILITY_REGISTRY_PATH,
 ) -> dict[str, Any]:
     """Preview (dry_run=True) or idempotently import verified historical observations into PostgreSQL."""
+    clean_target = sanitize_identifier(target_building_id or source_building_id, "target_building_id")
+    existing_bld = session.get(Building, clean_target)
+    if existing_bld is not None and existing_bld.organization_id != org_id:
+        raise PermissionError("Forbidden: target building belongs to a different organization.")
+
     df, fac_meta = load_canonical_facility_slice(
         dataset_id=dataset_id,
         source_building_id=source_building_id,
@@ -218,11 +223,6 @@ def run_historical_import(
         canonical_path=canonical_path,
         registry_path=registry_path,
     )
-
-    clean_target = sanitize_identifier(target_building_id or source_building_id, "target_building_id")
-    existing_bld = session.get(Building, clean_target)
-    if existing_bld is not None and existing_bld.organization_id != org_id:
-        raise PermissionError("Forbidden: target building belongs to a different organization.")
 
     existing_rows = session.execute(
         select(
