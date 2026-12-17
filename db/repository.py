@@ -152,26 +152,51 @@ def bootstrap_registry_to_postgres(session: Session) -> None:
             "metrics_path": Path("universal/artifacts/classification_report.json"),
             "status": "ACTIVE",
         },
+        {
+            "model_id": "universal_xgboost_v4",
+            "model_type": "xgboost_scale_normalized",
+            "version": "4.0.0",
+            "domain_scope": "Residential, Commercial, Education, Industrial",
+            "training_cutoff_utc": "chronological_85pct_seen",
+            "artifact_path": "universal/artifacts/universal_xgb.json",
+            "metrics_path": Path("universal/artifacts/v4_model_comparison.json"),
+            "status": "VALIDATED",
+        },
+        {
+            "model_id": "coldstart_lag_free_v4",
+            "model_type": "lightgbm_lag_free_prior",
+            "version": "4.0.0",
+            "domain_scope": "Cold-start buildings (<24h meter history)",
+            "training_cutoff_utc": "chronological_85pct_seen",
+            "artifact_path": "universal/artifacts/coldstart_lgbm.txt",
+            "metrics_path": Path("universal/artifacts/v4_model_comparison.json"),
+            "status": "VALIDATED",
+        },
     ]
     for mc in model_candidates:
         art = Path(mc["artifact_path"])
-        if session.get(ModelRegistryEntry, mc["model_id"]) is None and art.exists():
+        if art.exists():
             mjson = json.loads(mc["metrics_path"].read_text(encoding="utf-8")) if mc["metrics_path"].exists() else None
             sha = hashlib.sha256(art.read_bytes()).hexdigest()
-            session.add(
-                ModelRegistryEntry(
-                    model_id=mc["model_id"],
-                    model_type=mc["model_type"],
-                    version=mc["version"],
-                    domain_scope=mc["domain_scope"],
-                    training_cutoff_utc=mc["training_cutoff_utc"],
-                    artifact_path=mc["artifact_path"],
-                    artifact_sha256=sha,
-                    metrics_json=mjson,
-                    lifecycle_status=mc["status"],
-                    promoted_at_utc=datetime.now(timezone.utc),
+            existing_entry = session.get(ModelRegistryEntry, mc["model_id"])
+            if existing_entry is None:
+                session.add(
+                    ModelRegistryEntry(
+                        model_id=mc["model_id"],
+                        model_type=mc["model_type"],
+                        version=mc["version"],
+                        domain_scope=mc["domain_scope"],
+                        training_cutoff_utc=mc["training_cutoff_utc"],
+                        artifact_path=mc["artifact_path"],
+                        artifact_sha256=sha,
+                        metrics_json=mjson,
+                        lifecycle_status=mc["status"],
+                        promoted_at_utc=datetime.now(timezone.utc),
+                    )
                 )
-            )
+            elif existing_entry.artifact_sha256 != sha:
+                existing_entry.artifact_sha256 = sha
+                existing_entry.metrics_json = mjson
 
     # Seed verified Hog Education benchmark buildings under org_default
     for bid, disp in (

@@ -25,9 +25,25 @@ from universal.preprocessing import PROCESSED_DIR
 
 UNIVERSAL_ARTIFACTS_DIR = REPO_ROOT / "universal" / "artifacts"
 UNIVERSAL_MODEL_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_lgbm.txt"
+UNIVERSAL_XGB_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_xgb.json"
+COLDSTART_MODEL_PATH = UNIVERSAL_ARTIFACTS_DIR / "coldstart_lgbm.txt"
 UNIVERSAL_RIDGE_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_ridge.joblib"
 UNIVERSAL_META_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_meta.json"
 UNIVERSAL_EVAL_PATH = UNIVERSAL_ARTIFACTS_DIR / "universal_evaluation.json"
+V4_COMPARISON_PATH = UNIVERSAL_ARTIFACTS_DIR / "v4_model_comparison.json"
+
+COLDSTART_FEATURE_COLUMNS: tuple[str, ...] = (
+    "domain_code",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "weekend",
+    "month_sin",
+    "month_cos",
+    "log1p_area",
+    "temp_c",
+)
 
 DOMAIN_CODE_MAP: dict[str, int] = {
     "Residential": 0,
@@ -186,6 +202,10 @@ def compute_forecast_metrics(
     err = yt - yp
     mae = float(np.mean(np.abs(err)))
     rmse = float(np.sqrt(np.mean(err ** 2)))
+    mean_true = float(np.mean(yt))
+    nrmse = float(rmse / mean_true * 100.0) if abs(mean_true) > 1e-6 else None
+    ss_tot = float(np.sum((yt - mean_true) ** 2))
+    r2 = float(1.0 - np.sum(err ** 2) / ss_tot) if ss_tot > 1e-9 else None
     sum_true = float(np.sum(np.abs(yt)))
     wape = float(np.sum(np.abs(err)) / sum_true * 100.0) if sum_true > 1e-6 else None
     denom = np.abs(yt) + np.abs(yp)
@@ -209,6 +229,8 @@ def compute_forecast_metrics(
         "rows": int(valid.sum()),
         "mae": round(mae, 4),
         "rmse": round(rmse, 4),
+        "nrmse": None if nrmse is None else round(nrmse, 3),
+        "r2": None if r2 is None else round(r2, 4),
         "wape": None if wape is None else round(wape, 3),
         "smape": round(smape, 3),
         "mape_pos": None if mape_pos is None else round(mape_pos, 3),
@@ -411,11 +433,20 @@ def train_and_evaluate_universal_models(
 
 
 class UniversalForecaster:
-    """Thread-safe universal LightGBM + Ridge scale-normalized day-ahead forecaster."""
+    """Thread-safe universal LightGBM + XGBoost + Lag-Free Cold-Start day-ahead forecaster."""
 
-    def __init__(self, model_path: Path = UNIVERSAL_MODEL_PATH) -> None:
+    def __init__(
+        self,
+        model_path: Path = UNIVERSAL_MODEL_PATH,
+        xgb_path: Path = UNIVERSAL_XGB_PATH,
+        coldstart_path: Path = COLDSTART_MODEL_PATH,
+    ) -> None:
         self.model_path = model_path
+        self.xgb_path = xgb_path
+        self.coldstart_path = coldstart_path
         self._booster: lgb.Booster | None = None
+        self._xgb_model: Any | None = None
+        self._coldstart_booster: lgb.Booster | None = None
 
     def _get_booster(self) -> lgb.Booster:
         if self._booster is None:
@@ -425,6 +456,83 @@ class UniversalForecaster:
             self._booster = lgb.Booster(model_str=txt)
         return self._booster
 
+    def _get_xgb_model(self) -> Any:
+        if self._xgb_model is None:
+            if not self.xgb_path.exists():
+                raise FileNotFoundError(f"Universal XGBoost artifact missing at '{self.xgb_path}'.")
+            import xgboost as xgb
+
+            model = xgb.XGBRegressor()
+            model.load_model(str(self.xgb_path))
+            self._xgb_model = model
+        return self._xgb_model
+
+    def _get_coldstart_booster(self) -> lgb.Booster:
+        if self._coldstart_booster is None:
+            if not self.coldstart_path.exists():
+                raise FileNotFoundError(f"Cold-start lag-free artifact missing at '{self.coldstart_path}'.")
+            txt = self.coldstart_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+            self._coldstart_booster = lgb.Booster(model_str=txt)
+        return self._coldstart_booster
+
+    def predict_cold_start_24h(
+        self,
+        *,
+        target_timestamps_utc: list[str],
+        building_category: str = "Unknown",
+        floor_area_m2: float | None = None,
+        timezone_name: str = "UTC",
+        recent_median_kwh: float | None = None,
+    ) -> pd.DataFrame:
+        """Lag-free cold-start inference from metadata + calendar features when < 24h lag history exists."""
+        targets = pd.to_datetime(target_timestamps_utc, utc=True, errors="coerce", format="mixed")
+        if not 1 <= len(targets) <= 24 or targets.isna().any():
+            raise ValueError("Target window must contain 1 to 24 valid hourly timestamps.")
+
+        from universal.preprocessing import _bdg2_tz_offset_hours
+
+        off = _bdg2_tz_offset_hours(timezone_name)
+        local_ts = targets + pd.to_timedelta(off, unit="h")
+        area_val = (
+            np.log1p(float(floor_area_m2))
+            if (floor_area_m2 is not None and math.isfinite(floor_area_m2) and floor_area_m2 > 0)
+            else np.nan
+        )
+        feat_df = pd.DataFrame(
+            {
+                "domain_code": float(_domain_code(building_category)),
+                "hour_sin": np.sin(2.0 * np.pi * local_ts.hour.to_numpy(dtype=float) / 24.0),
+                "hour_cos": np.cos(2.0 * np.pi * local_ts.hour.to_numpy(dtype=float) / 24.0),
+                "weekday_sin": np.sin(2.0 * np.pi * local_ts.dayofweek.to_numpy(dtype=float) / 7.0),
+                "weekday_cos": np.cos(2.0 * np.pi * local_ts.dayofweek.to_numpy(dtype=float) / 7.0),
+                "weekend": (local_ts.dayofweek.to_numpy(dtype=int) >= 5).astype(float),
+                "month_sin": np.sin(2.0 * np.pi * local_ts.month.to_numpy(dtype=float) / 12.0),
+                "month_cos": np.cos(2.0 * np.pi * local_ts.month.to_numpy(dtype=float) / 12.0),
+                "log1p_area": area_val,
+                "temp_c": np.nan,
+            }
+        )
+        if self.coldstart_path.exists():
+            booster = self._get_coldstart_booster()
+            raw_log = booster.predict(feat_df[list(COLDSTART_FEATURE_COLUMNS)])
+            preds = np.maximum(0.0, np.expm1(raw_log))
+            method = "cold_start_lag_free_prior"
+        elif recent_median_kwh is not None and math.isfinite(recent_median_kwh):
+            preds = np.full(len(targets), max(0.0, float(recent_median_kwh)), dtype=float)
+            method = "cold_start_median_limited_history"
+        else:
+            raise FileNotFoundError("Cold-start model unavailable and no limited-history median supplied.")
+
+        return pd.DataFrame(
+            {
+                "timestamp_utc": targets.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "predicted_kwh": preds.astype(float),
+                "method": [method] * len(targets),
+                "scale_kwh": [np.nan] * len(targets),
+                "baseline_week_kwh": [None] * len(targets),
+            }
+        )
+
     def predict_next_24h(
         self,
         history_df: pd.DataFrame,
@@ -433,6 +541,7 @@ class UniversalForecaster:
         building_category: str = "Unknown",
         floor_area_m2: float | None = None,
         timezone_name: str = "UTC",
+        model_family: str = "lightgbm",
     ) -> pd.DataFrame:
         """Forecast 24 future hours strictly from observed `history_df` prior to first target."""
         if len(history_df) < 24:
@@ -474,13 +583,19 @@ class UniversalForecaster:
             combined, building_category=building_category, floor_area_m2=floor_area_m2
         )
         target_df = feat_df[feat_df["timestamp_utc"].isin(set(target_timestamps_utc))].reset_index(drop=True)
-        booster = self._get_booster()
-        ratios = booster.predict(target_df[list(UNIVERSAL_FEATURE_COLUMNS)])
+        if model_family == "xgboost":
+            xgb_model = self._get_xgb_model()
+            ratios = xgb_model.predict(target_df[list(UNIVERSAL_FEATURE_COLUMNS)].astype(float))
+            method_label = "universal_xgboost"
+        else:
+            booster = self._get_booster()
+            ratios = booster.predict(target_df[list(UNIVERSAL_FEATURE_COLUMNS)])
+            method_label = "universal_lightgbm"
         scales = target_df["scale_kwh"].to_numpy(dtype=float)
 
         # Fallback cleanly if scale_kwh (<72h history) is missing
         preds = np.where(np.isfinite(scales) & np.isfinite(ratios), np.maximum(0.0, ratios * scales), target_df["lag_24"].to_numpy(dtype=float))
-        methods = np.where(np.isfinite(scales) & np.isfinite(ratios), "universal_lightgbm", "prev_day_fallback")
+        methods = np.where(np.isfinite(scales) & np.isfinite(ratios), method_label, "prev_day_fallback")
         # Final fallback to building overall median if < 24h lag
         hist_med = float(pd.to_numeric(hist["energy_kwh"], errors="coerce").median())
         still_nan = ~np.isfinite(preds)

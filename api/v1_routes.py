@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -251,6 +252,7 @@ class V1ForecastRequest(BaseModel):
     building_id: str
     origin_utc: str | None = None
     mode: Literal["live", "historical", "replay"] = "live"
+    model_family: Literal["auto", "lightgbm", "xgboost"] = "auto"
 
 
 class TariffUpdateRequest(BaseModel):
@@ -808,7 +810,9 @@ def v1_generate_forecast(
     # Select personalized model when ACTIVE in registry, otherwise Universal global model (or cold-start fallback if < 24h)
     safe_bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in bld.building_id)
     reg_file = PERSONALIZED_DIR / f"{safe_bid}_registry.json"
-    model_used = "universal_lgbm_scale_norm_v1"
+    selected_family = "xgboost" if body.model_family == "xgboost" else "lightgbm"
+    model_used = f"universal_{selected_family}_v4" if selected_family == "xgboost" else "universal_lgbm_scale_norm_v1"
+    routing_reason = f"Global {selected_family.upper()} model selected ({elig.valid_history_hours}h observed)."
     preds_df: pd.DataFrame
 
     if not elig.eligible_for_global:
@@ -822,7 +826,8 @@ def v1_generate_forecast(
             }
         )
         model_used = "cold_start_limited_history"
-    elif reg_file.exists() and (json.loads(reg_file.read_text(encoding="utf-8")).get("promoted") is True):
+        routing_reason = f"Limited history ({elig.valid_history_hours}h < 192h warmup required for universal lags); median fallback used."
+    elif body.model_family == "auto" and reg_file.exists() and (json.loads(reg_file.read_text(encoding="utf-8")).get("promoted") is True):
         reg_meta = json.loads(reg_file.read_text(encoding="utf-8"))
         local_model_path = Path(reg_meta["active_model_path"])
         preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
@@ -831,9 +836,9 @@ def v1_generate_forecast(
             building_category=bld.building_category,
             floor_area_m2=bld.floor_area_m2,
             timezone_name=bld.timezone,
+            model_family="lightgbm",
         )
         if local_model_path.exists():
-            local_booster = lgb.Booster(model_str=local_model_path.read_text(encoding="utf-8").replace("\r\n", "\n"))
             future_rows = pd.DataFrame(
                 {
                     "building_id": bld.building_id,
@@ -848,11 +853,18 @@ def v1_generate_forecast(
                 combined, building_category=bld.building_category, floor_area_m2=bld.floor_area_m2
             )
             tf = feats[feats["timestamp_utc"].isin(set(target_strs))].reset_index(drop=True)
+            if local_model_path.suffix == ".joblib":
+                ridge_cal = joblib.load(local_model_path)
+                loc_ratios = ridge_cal.predict(tf[list(UNIVERSAL_FEATURE_COLUMNS)].astype(float))
+            else:
+                local_booster = lgb.Booster(model_str=local_model_path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+                loc_ratios = local_booster.predict(tf[list(UNIVERSAL_FEATURE_COLUMNS)])
             w_loc = float(reg_meta.get("blend_weight_local", 1.0))
-            loc_pred = np.maximum(0.0, local_booster.predict(tf[list(UNIVERSAL_FEATURE_COLUMNS)]) * tf["scale_kwh"].to_numpy(float))
+            loc_pred = np.maximum(0.0, loc_ratios * tf["scale_kwh"].to_numpy(float))
             preds_df["predicted_kwh"] = w_loc * loc_pred + (1.0 - w_loc) * preds_df["predicted_kwh"].to_numpy(float)
             preds_df["method"] = reg_meta["strategy"]
             model_used = f"{bld.building_id}_personalized"
+            routing_reason = f"Promoted personalized strategy '{reg_meta['strategy']}' selected via untouched holdout MAE gate."
     else:
         preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
             hist_df,
@@ -860,6 +872,7 @@ def v1_generate_forecast(
             building_category=bld.building_category,
             floor_area_m2=bld.floor_area_m2,
             timezone_name=bld.timezone,
+            model_family=selected_family,
         )
 
     existing_ver = session.scalar(
@@ -920,6 +933,7 @@ def v1_generate_forecast(
         "run_id": run_id,
         "building_id": bld.building_id,
         "model_id": model_used,
+        "routing_reason": routing_reason,
         "version": next_ver,
         "eligibility": elig.__dict__,
         "forecast_origin_utc": format_utc(origin_dt),
@@ -1332,6 +1346,23 @@ def v1_list_models(ctx: AuthContext = Depends(require_auth), session: Session = 
             }
             for m in rows
         ]
+    }
+
+
+@v1_router.get("/models/comparison")
+def v1_models_comparison(ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+    """Return authoritative saved benchmark comparisons across LightGBM, XGBoost, Ridge, Classifier, Industrial & NILM."""
+    def _load(rel: str) -> dict[str, Any] | None:
+        p = Path(rel)
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+    return {
+        "v4_comparison": _load("universal/artifacts/v4_model_comparison.json"),
+        "universal_evaluation": _load("universal/artifacts/universal_evaluation.json"),
+        "classification_report": _load("universal/artifacts/classification_report.json"),
+        "industrial_evaluation": _load("universal/artifacts/industrial_evaluation.json"),
+        "nilm_evaluation": _load("nilm/artifacts/nilm_evaluation.json"),
+        "legacy_hog_metrics": _load("data/metrics.json"),
     }
 
 

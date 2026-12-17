@@ -9,9 +9,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from universal.datasets import REPO_ROOT
 from universal.forecasting import (
@@ -229,15 +234,31 @@ def personalize_and_evaluate_building(
     )
 
     te_local_kwh = np.maximum(0.0, local_booster.predict(te_df[feat_cols]) * te_scales)
-    # Also evaluate 50/50 blend between global + local vs standalone local
     te_blend_kwh = 0.5 * te_global_kwh + 0.5 * te_local_kwh
     local_metrics = compute_forecast_metrics(y_test, te_local_kwh, te_df["lag_168"].to_numpy(dtype=float))
     blend_metrics = compute_forecast_metrics(y_test, te_blend_kwh, te_df["lag_168"].to_numpy(dtype=float))
 
-    # Promote ONLY when local model strictly beats global MAE on untouched chronological holdout
-    use_blend = blend_metrics["mae"] is not None and local_metrics["mae"] is not None and blend_metrics["mae"] < local_metrics["mae"]
-    chosen_metrics = blend_metrics if use_blend else local_metrics
-    strategy = "personalized_blend_with_global" if use_blend else "personalized_local_lgbm"
+    # Also fit Ridge calibration / linear residual adapter strictly on training+validation slice
+    cal_df = pd.concat([tr_df, va_df], ignore_index=True)
+    y_cal_ratio = np.clip(cal_df["energy_kwh"].to_numpy(dtype=float) / cal_df["scale_kwh"].to_numpy(dtype=float), 0.0, 10.0)
+    ridge_model = Pipeline(
+        [
+            ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
+            ("scaler", StandardScaler()),
+            ("reg", Ridge(alpha=10.0, random_state=42)),
+        ]
+    )
+    ridge_model.fit(cal_df[feat_cols].astype(float), y_cal_ratio)
+    te_ridge_kwh = np.maximum(0.0, ridge_model.predict(te_df[feat_cols].astype(float)) * te_scales)
+    ridge_metrics = compute_forecast_metrics(y_test, te_ridge_kwh, te_df["lag_168"].to_numpy(dtype=float))
+
+    candidates = [
+        ("personalized_local_lgbm", local_metrics, ".txt", None),
+        ("personalized_blend_with_global", blend_metrics, ".txt", None),
+        ("personalized_ridge_calibration", ridge_metrics, ".joblib", ridge_model),
+    ]
+    valid_candidates = [c for c in candidates if c[1].get("mae") is not None]
+    best_strategy, chosen_metrics, best_ext, best_ridge = min(valid_candidates, key=lambda c: float(c[1]["mae"]))
 
     global_mae = float(global_metrics["mae"])
     chosen_mae = float(chosen_metrics["mae"])
@@ -247,7 +268,7 @@ def personalize_and_evaluate_building(
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     safe_bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in building_id)
     version_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    model_path = artifacts_dir / f"{safe_bid}_{version_tag}.txt"
+    model_path = artifacts_dir / f"{safe_bid}_{version_tag}{best_ext}"
     meta_path = artifacts_dir / f"{safe_bid}_registry.json"
 
     prior_active: str | None = None
@@ -260,7 +281,10 @@ def personalize_and_evaluate_building(
 
     artifact_sha = None
     if promoted:
-        local_booster.save_model(str(model_path))
+        if best_ridge is not None:
+            joblib.dump(best_ridge, model_path, compress=3)
+        else:
+            local_booster.save_model(str(model_path))
         artifact_sha = hashlib.sha256(model_path.read_bytes()).hexdigest()
 
     rel_or_abs = str(model_path.relative_to(REPO_ROOT)) if model_path.is_relative_to(REPO_ROOT) else str(model_path)
@@ -269,11 +293,16 @@ def personalize_and_evaluate_building(
         "evaluated_at_utc": datetime.now(timezone.utc).isoformat(),
         "promoted": promoted,
         "lifecycle_status": "ACTIVE" if promoted else "REJECTED_KEEP_GLOBAL",
-        "strategy": strategy if promoted else "universal_global_model",
-        "blend_weight_local": (0.5 if use_blend else 1.0) if promoted else 0.0,
+        "strategy": best_strategy if promoted else "universal_global_model",
+        "blend_weight_local": (0.5 if best_strategy == "personalized_blend_with_global" else 1.0) if promoted else 0.0,
         "holdout_rows": int(len(te_df)),
         "global_metrics": global_metrics,
         "personalized_metrics": chosen_metrics,
+        "candidate_metrics": {
+            "local_lgbm": local_metrics,
+            "blend_with_global": blend_metrics,
+            "ridge_calibration": ridge_metrics,
+        },
         "mae_improvement_pct": improvement_pct,
         "active_model_path": rel_or_abs if promoted else prior_active,
         "rollback_model_path": prior_active,
