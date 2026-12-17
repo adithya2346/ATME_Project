@@ -8,6 +8,7 @@ import {
   Database,
   Factory,
   FileText,
+  Home,
   LayoutDashboard,
   Radio,
   Settings,
@@ -21,6 +22,7 @@ export type PageKey =
   | "forecasting"
   | "optimization"
   | "appliances"
+  | "myAppliances"
   | "anomalies"
   | "industrial"
   | "buildings"
@@ -52,7 +54,8 @@ export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
       { key: "forecasting", label: "Forecasting", title: "24-Hour Day-Ahead Forecasting", icon: <BarChart3 className="size-3.5" aria-hidden="true" /> },
       { key: "optimization", label: "Savings", title: "Tariff-Aware Optimization Savings", icon: <Zap className="size-3.5" aria-hidden="true" /> },
       { key: "anomalies", label: "Anomalies", title: "Anomaly Detection & Investigation", icon: <AlertTriangle className="size-3.5" aria-hidden="true" /> },
-      { key: "appliances", label: "Circuit NILM", title: "Residential Circuit-Level NILM", icon: <Cpu className="size-3.5" aria-hidden="true" /> },
+      { key: "appliances", label: "Circuit NILM", title: "Estimated Circuit Loads from Meter Data (NILM)", icon: <Cpu className="size-3.5" aria-hidden="true" /> },
+      { key: "myAppliances", label: "My Appliances", title: "My Own Household Appliance Inventory", icon: <Home className="size-3.5" aria-hidden="true" /> },
       { key: "industrial", label: "Industrial", title: "Industrial Shift & Load Analytics", icon: <Factory className="size-3.5" aria-hidden="true" /> },
     ],
   },

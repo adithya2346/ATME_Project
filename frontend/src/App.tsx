@@ -21,6 +21,7 @@ const BuildingsAndMetersPage = lazy(() => import("./pages/BuildingsAndMetersPage
 const LiveReplayPage = lazy(() => import("./pages/LiveReplayPage"));
 const InsightsPage = lazy(() => import("./pages/InsightsPage"));
 const AppliancesPage = lazy(() => import("./pages/AppliancesPage"));
+const MyAppliancesPage = lazy(() => import("./pages/MyAppliancesPage"));
 const ModelsPage = lazy(() => import("./pages/ModelsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
@@ -332,6 +333,7 @@ function Workspace({
               onRefreshBuilding={ws.refreshSelectedBuilding}
             />
           )}
+          {page === "myAppliances" && <MyAppliancesPage accountScope={`${session.user.org_id}:${session.user.id}`} />}
           {page === "models" && (
             <ModelsPage
               token={session.token}
