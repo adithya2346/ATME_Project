@@ -41,7 +41,8 @@ def _jwt_secret() -> str:
     sec = (os.getenv("ENERGIX_JWT_SECRET") or "").strip()
     if sec:
         return sec
-    # Explicit development-only ephemeral fallback when ENERGIX_LOCAL_DEV_OVERRIDE=true or unset in dev
+    if (os.getenv("ENERGIX_ENV") or "").strip().lower() == "production":
+        raise RuntimeError("ENERGIX_JWT_SECRET must be set (>= 32 chars) when ENERGIX_ENV=production.")
     return "dev-ephemeral-jwt-secret-change-in-production"
 
 
@@ -70,6 +71,7 @@ def hash_api_key(raw_key: str) -> str:
 def create_access_token(*, user_id: str, email: str, org_id: str, role: str, expires_minutes: int = 240) -> str:
     now = datetime.now(timezone.utc)
     payload = {
+        "jti": uuid.uuid4().hex,
         "sub": user_id,
         "email": email,
         "org_id": org_id,
@@ -84,9 +86,29 @@ def decode_access_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
 
 
+def recover_stale_background_jobs(session: Session, *, max_age_minutes: int = 15) -> int:
+    """Recover background jobs stranded in queued/running across process restarts cleanly."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
+    stale_jobs = session.scalars(
+        select(BackgroundJob).where(BackgroundJob.status.in_(["queued", "running"]))
+    ).all()
+    recovered = 0
+    for job in stale_jobs:
+        ref_time = job.started_at_utc or datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes + 1)
+        if ref_time <= cutoff or job.started_at_utc is None:
+            job.status = "interrupted"
+            job.completed_at_utc = datetime.now(timezone.utc)
+            job.failure_reason = "Server restarted or job exceeded worker heartbeat window; safe to re-run."
+            recovered += 1
+    if recovered:
+        session.flush()
+    return recovered
+
+
 def bootstrap_registry_to_postgres(session: Session) -> None:
-    """Populate reference categories, datasets, verified models, and Hog buildings idempotently."""
+    """Populate reference categories, datasets, verified models, and recover stranded jobs idempotently."""
     seed_reference_data(session)
+    recover_stale_background_jobs(session)
 
     # Seed dataset registry from data/registry/dataset_registry.json when present
     reg_path = Path("data/registry/dataset_registry.json")

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import math
+import os
 import secrets
 import threading
+import time
 import uuid
+from collections import defaultdict, deque
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -38,6 +42,8 @@ from db.models import (
     ModelRegistryEntry,
     Organization,
     OrganizationMember,
+    RecommendationStatus,
+    RevokedToken,
     TariffSetting,
     User,
 )
@@ -57,6 +63,7 @@ from realtime.security import sanitize_identifier
 from realtime.time_utils import TimestampValidationError, format_local, format_utc, parse_live_timestamp, resolve_timezone, validate_origin_and_build_targets
 from universal.anomaly import detect_anomalies
 from universal.classification import CATEGORIES, CLASSIFIER_PATH, classify_building_load
+from universal.connectors import probe_gateway
 from universal.consumption import analyze_consumption
 from universal.forecasting import UNIVERSAL_FEATURE_COLUMNS, UniversalForecaster, compute_universal_features_for_building
 from universal.importer import list_historical_catalog, run_historical_import
@@ -65,6 +72,7 @@ from universal.optimization import TariffConfig, generate_domain_recommendations
 from universal.personalization import PERSONALIZED_DIR, assess_building_eligibility, personalize_and_evaluate_building, rollback_personalized_model
 from universal.preprocessing import normalize_power_to_energy
 from universal.provenance import resolve_server_provenance_class
+from universal.reports import assemble_building_report, render_report_html
 
 v1_router = APIRouter(prefix="/api/v1", tags=["v1-universal"])
 
@@ -73,6 +81,24 @@ _PG_ENGINES: dict[str, Any] = {}
 _PG_FACTORIES: dict[str, sessionmaker[Session]] = {}
 _PG_BOOTSTRAPPED: set[str] = set()
 _UNIVERSAL_FORECASTER = UniversalForecaster()
+_AUTH_RATE_LOCK = threading.Lock()
+_AUTH_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _enforce_auth_rate_limit(request: Request) -> None:
+    limit = max(5, int(os.getenv("ENERGIX_AUTH_RATE_LIMIT_PER_MIN", "120")))
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    with _AUTH_RATE_LOCK:
+        dq = _AUTH_BUCKETS[client_ip]
+        while dq and now - dq[0] > 60.0:
+            dq.popleft()
+        if len(dq) >= limit:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded ({limit} auth requests/minute). Please retry shortly.",
+            )
+        dq.append(now)
 
 
 def get_pg_session() -> Iterator[Session]:
@@ -138,6 +164,13 @@ def require_auth(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=f"Invalid or expired Bearer token: {exc}",
             ) from exc
+        tok_key = str(claims.get("jti") or token)
+        tok_hash = hashlib.sha256(tok_key.encode("utf-8")).hexdigest()
+        if session.get(RevokedToken, tok_hash) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session token has been logged out / revoked.",
+            )
         return AuthContext(
             actor_id=str(claims["sub"]),
             org_id=str(claims["org_id"]),
@@ -277,7 +310,8 @@ def v1_health_db(session: Session = Depends(get_pg_session)) -> dict[str, Any]:
 
 
 @v1_router.post("/auth/register")
-def v1_register(body: RegisterUserRequest, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_register(body: RegisterUserRequest, request: Request, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    _enforce_auth_rate_limit(request)
     email_norm = body.email.strip().lower()
     if session.scalar(select(User).where(User.email == email_norm)) is not None:
         raise HTTPException(status_code=409, detail="Email is already registered.")
@@ -316,7 +350,8 @@ def v1_register(body: RegisterUserRequest, session: Session = Depends(get_pg_ses
 
 
 @v1_router.post("/auth/login")
-def v1_login(body: LoginRequest, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_login(body: LoginRequest, request: Request, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    _enforce_auth_rate_limit(request)
     email_norm = body.email.strip().lower()
     user = session.scalar(select(User).where(User.email == email_norm, User.is_active.is_(True)))
     if user is None or not verify_password(body.password, user.password_hash):
@@ -335,6 +370,24 @@ def v1_login(body: LoginRequest, session: Session = Depends(get_pg_session)) -> 
 @v1_router.get("/auth/me")
 def v1_me(ctx: AuthContext = Depends(require_auth)) -> AuthContext:
     return ctx
+
+
+@v1_router.post("/auth/logout")
+def v1_logout(
+    authorization: str | None = Header(default=None),
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    if authorization and authorization.strip().lower().startswith("bearer "):
+        token = authorization.strip()[7:].strip()
+        claims = decode_access_token(token)
+        tok_key = str(claims.get("jti") or token)
+        tok_hash = hashlib.sha256(tok_key.encode("utf-8")).hexdigest()
+        exp_ts = claims.get("exp")
+        exp_dt = datetime.fromtimestamp(float(exp_ts), tz=timezone.utc) if exp_ts else None
+        if session.get(RevokedToken, tok_hash) is None:
+            session.add(RevokedToken(token_hash=tok_hash, expires_at_utc=exp_dt))
+    return {"status": "logged_out", "actor_id": ctx.actor_id}
 
 
 @v1_router.post("/auth/api-keys")
@@ -519,6 +572,24 @@ def v1_register_meter(
     )
     session.add(m)
     return {"meter_id": mid, "building_id": bld.building_id, "sampling_interval_seconds": m.sampling_interval_seconds, "unit": m.unit}
+
+
+class GatewayProbeRequest(BaseModel):
+    protocol: Literal["http_json", "mqtt_tcp", "modbus_tcp"]
+    endpoint: str = Field(..., min_length=3, max_length=256)
+    timeout_s: float = Field(2.0, ge=0.2, le=10.0)
+
+
+@v1_router.post("/meters/gateway-probe")
+def v1_probe_meter_gateway(
+    body: GatewayProbeRequest,
+    ctx: AuthContext = Depends(require_auth),
+) -> dict[str, Any]:
+    try:
+        res = probe_gateway(protocol=body.protocol, endpoint=body.endpoint, timeout_s=body.timeout_s)
+        return res.to_dict()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @v1_router.get("/meters")
@@ -1133,30 +1204,101 @@ def v1_industrial_analytics(
     return compute_industrial_facility_analytics(df)
 
 
+class AnomalyUpdateRequest(BaseModel):
+    investigation_status: Literal["open", "acknowledged", "resolved", "dismissed"]
+    resolution_notes: str | None = Field(None, max_length=1000)
+
+
 @v1_router.get("/anomalies/{building_id}")
 def v1_building_anomalies(
     building_id: str,
+    mode: Literal["live", "historical", "replay"] | None = Query(None),
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
-    rows = session.scalars(
-        select(EnergyReading)
-        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
-        .order_by(EnergyReading.timestamp_utc.asc())
-    ).all()
+    stmt = select(EnergyReading).where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+    if mode is not None:
+        stmt = stmt.where(EnergyReading.mode == mode)
+    rows = session.scalars(stmt.order_by(EnergyReading.timestamp_utc.asc())).all()
     df = pd.DataFrame([{"timestamp_utc": format_utc(r.timestamp_utc), "energy_kwh": r.energy_kwh} for r in rows])
     alerts = detect_anomalies(df, building_id=bld.building_id)
-    return {"building_id": bld.building_id, "count": len(alerts), "anomalies": alerts}
+
+    # Sync latest anomalies idempotently into PostgreSQL so acknowledge/resolve statuses persist
+    existing_events = session.scalars(select(AnomalyEvent).where(AnomalyEvent.building_id == bld.building_id)).all()
+    ev_map: dict[tuple[str, str], AnomalyEvent] = {
+        (format_utc(e.timestamp_utc), e.detection_method): e for e in existing_events
+    }
+    enriched: list[dict[str, Any]] = []
+    for a in alerts[:100]:
+        ts_str = str(a.get("timestamp_utc") or a["timestamp"])
+        ts_dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00")).astimezone(timezone.utc)
+        norm_ts = format_utc(ts_dt)
+        method = str(a.get("detection_method", "statistical"))[:64]
+        rec = ev_map.get((norm_ts, method))
+        if rec is None:
+            rec = AnomalyEvent(
+                building_id=bld.building_id,
+                meter_id=str(a.get("meter_id", "building_aggregate"))[:64],
+                timestamp_utc=ts_dt,
+                severity=str(a.get("severity", "medium"))[:16],
+                observed_value=a.get("observed_value"),
+                expected_value=a.get("expected_value"),
+                detection_method=method,
+                anomaly_class=str(a.get("anomaly_class", "unclassified"))[:32],
+                supporting_explanation=str(a.get("supporting_explanation", "")),
+                investigation_status="open",
+            )
+            session.add(rec)
+            session.flush()
+            ev_map[(norm_ts, method)] = rec
+        enriched.append(
+            {
+                **a,
+                "id": rec.id,
+                "investigation_status": rec.investigation_status,
+                "resolution_notes": rec.resolution_notes,
+                "acknowledged_by": rec.acknowledged_by,
+            }
+        )
+    return {"building_id": bld.building_id, "count": len(enriched), "anomalies": enriched}
 
 
-@v1_router.get("/recommendations/{building_id}")
-def v1_building_recommendations(
+@v1_router.patch("/anomalies/{building_id}/{anomaly_id}")
+def v1_update_anomaly_status(
     building_id: str,
+    anomaly_id: int,
+    body: AnomalyUpdateRequest,
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
+    ev = session.get(AnomalyEvent, anomaly_id)
+    if ev is None or ev.building_id != bld.building_id:
+        raise HTTPException(status_code=404, detail=f"Anomaly {anomaly_id} not found for building '{bld.building_id}'.")
+    ev.investigation_status = body.investigation_status
+    ev.resolution_notes = body.resolution_notes
+    ev.acknowledged_by = ctx.actor_id
+    ev.updated_at_utc = datetime.now(timezone.utc)
+    session.flush()
+    return {
+        "id": ev.id,
+        "building_id": ev.building_id,
+        "investigation_status": ev.investigation_status,
+        "resolution_notes": ev.resolution_notes,
+        "acknowledged_by": ev.acknowledged_by,
+    }
+
+
+class RecommendationStatusRequest(BaseModel):
+    rule_key: str = Field(..., min_length=2, max_length=64)
+    status: Literal["open", "in_progress", "implemented", "dismissed"]
+    notes: str | None = Field(None, max_length=1000)
+
+
+def _compute_recommendations_for_building(
+    session: Session, bld: Building, ctx: AuthContext, mode: str | None = None
+) -> dict[str, Any]:
     t_rec = session.scalar(
         select(TariffSetting).where(TariffSetting.building_id == bld.building_id)
     ) or session.scalar(select(TariffSetting).where(TariffSetting.organization_id == ctx.org_id, TariffSetting.building_id.is_(None)))
@@ -1173,11 +1315,10 @@ def v1_building_recommendations(
         if t_rec
         else TariffConfig()
     )
-    rows = session.scalars(
-        select(EnergyReading)
-        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
-        .order_by(EnergyReading.timestamp_utc.asc())
-    ).all()
+    stmt = select(EnergyReading).where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
+    if mode is not None:
+        stmt = stmt.where(EnergyReading.mode == mode)
+    rows = session.scalars(stmt.order_by(EnergyReading.timestamp_utc.asc())).all()
     df = pd.DataFrame(
         [{"timestamp_utc": format_utc(r.timestamp_utc), "timezone": bld.timezone, "energy_kwh": r.energy_kwh} for r in rows]
     )
@@ -1189,12 +1330,128 @@ def v1_building_recommendations(
         pts = session.scalars(select(ForecastPoint).where(ForecastPoint.run_id == latest_run.run_id)).all()
         fc_df = pd.DataFrame([{"timestamp_utc": format_utc(p.target_timestamp_utc), "predicted_kwh": p.predicted_kwh} for p in pts])
 
-    return generate_domain_recommendations(
+    payload = generate_domain_recommendations(
         df,
         building_id=bld.building_id,
         building_category=bld.building_category,
         tariff=tariff,
         forecast_df=fc_df,
+    )
+    status_map = {
+        r.rule_key: r
+        for r in session.scalars(select(RecommendationStatus).where(RecommendationStatus.building_id == bld.building_id)).all()
+    }
+    for rec in payload.get("recommendations", []):
+        raw_rk = str(rec.get("rule_key") or rec.get("rule_id") or rec.get("title", "rule"))
+        rk = "".join(c if c.isalnum() or c in "_-" else "_" for c in raw_rk.lower()).strip("_")[:64] or "rule"
+        rec["rule_key"] = rk
+        rec["tracking_status"] = status_map[rk].status if rk in status_map else "open"
+        rec["tracking_notes"] = status_map[rk].notes if rk in status_map else None
+    return payload
+
+
+@v1_router.get("/recommendations/{building_id}")
+def v1_building_recommendations(
+    building_id: str,
+    mode: Literal["live", "historical", "replay"] | None = Query(None),
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    return _compute_recommendations_for_building(session, bld, ctx, mode)
+
+
+@v1_router.patch("/recommendations/{building_id}/status")
+def v1_update_recommendation_status(
+    building_id: str,
+    body: RecommendationStatusRequest,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    rk = sanitize_identifier(body.rule_key, "rule_key")[:64]
+    existing = session.scalar(
+        select(RecommendationStatus).where(
+            RecommendationStatus.building_id == bld.building_id,
+            RecommendationStatus.rule_key == rk,
+        )
+    )
+    now_utc = datetime.now(timezone.utc)
+    if existing is None:
+        existing = RecommendationStatus(
+            building_id=bld.building_id,
+            organization_id=ctx.org_id,
+            rule_key=rk,
+            status=body.status,
+            notes=body.notes,
+            updated_by=ctx.actor_id,
+            updated_at_utc=now_utc,
+        )
+        session.add(existing)
+    else:
+        existing.status = body.status
+        existing.notes = body.notes
+        existing.updated_by = ctx.actor_id
+        existing.updated_at_utc = now_utc
+    session.flush()
+    return {"building_id": bld.building_id, "rule_key": rk, "status": existing.status, "notes": existing.notes}
+
+
+@v1_router.get("/reports/{building_id}")
+def v1_building_report(
+    building_id: str,
+    report_type: Literal["consumption", "forecast", "anomaly", "nilm", "comprehensive"] = "comprehensive",
+    mode: Literal["live", "historical", "replay"] = "live",
+    start: datetime | None = None,
+    end: datetime | None = None,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    cons = _consumption_report(session, bld, mode, start, end)
+    recs = _compute_recommendations_for_building(session, bld, ctx, mode)
+    return assemble_building_report(
+        session, bld=bld, mode=mode, report_type=report_type, consumption_summary=cons, recommendations_payload=recs
+    )
+
+
+@v1_router.get("/reports/{building_id}/export")
+def v1_export_building_report(
+    building_id: str,
+    format: Literal["csv", "html"] = "html",
+    report_type: Literal["consumption", "forecast", "anomaly", "nilm", "comprehensive"] = "comprehensive",
+    mode: Literal["live", "historical", "replay"] = "live",
+    start: datetime | None = None,
+    end: datetime | None = None,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> Response:
+    bld = _get_org_building(session, building_id, ctx)
+    cons = _consumption_report(session, bld, mode, start, end)
+    recs = _compute_recommendations_for_building(session, bld, ctx, mode)
+    rep = assemble_building_report(
+        session, bld=bld, mode=mode, report_type=report_type, consumption_summary=cons, recommendations_payload=recs
+    )
+    if format == "csv":
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["section", "timestamp_or_key", "value_or_status", "detail"])
+        for row in rep["consumption"].get("readings", []):
+            writer.writerow(["consumption_kwh", row["timestamp_utc"], row["energy_kwh"], mode])
+        for pt in rep["forecast"].get("points", []):
+            writer.writerow(["forecast_kwh", pt["timestamp_utc"], pt["predicted_kwh"], pt["method"]])
+        for rec in rep["recommendations"].get("items", []):
+            writer.writerow(["recommendation", rec.get("rule_key"), rec.get("tracking_status"), rec.get("title")])
+        return Response(
+            output.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="energix-report-{bld.building_id}.csv"'},
+        )
+    html_doc = render_report_html(rep)
+    return Response(
+        html_doc,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'inline; filename="energix-report-{bld.building_id}.html"'},
     )
 
 
@@ -1390,6 +1647,35 @@ def v1_promote_model(
         )
     )
     return res
+
+
+@v1_router.get("/jobs")
+def v1_list_jobs(
+    limit: int = Query(25, ge=1, le=100),
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    org_buildings = {
+        b.building_id
+        for b in session.scalars(select(Building).where(Building.organization_id == ctx.org_id)).all()
+    }
+    rows = session.scalars(select(BackgroundJob).order_by(desc(BackgroundJob.started_at_utc)).limit(limit * 2)).all()
+    filtered = [j for j in rows if j.target_id in org_buildings][:limit]
+    return {
+        "jobs": [
+            {
+                "job_id": j.job_id,
+                "job_type": j.job_type,
+                "target_id": j.target_id,
+                "status": j.status,
+                "progress_pct": j.progress_pct,
+                "started_at_utc": None if j.started_at_utc is None else format_utc(j.started_at_utc),
+                "completed_at_utc": None if j.completed_at_utc is None else format_utc(j.completed_at_utc),
+                "failure_reason": j.failure_reason,
+            }
+            for j in filtered
+        ]
+    }
 
 
 @v1_router.get("/jobs/{job_id}")
