@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import pkg from "../../package.json";
 import App from "../App";
 import LiveReplayPage from "../pages/LiveReplayPage";
 import { api } from "../lib/api";
@@ -17,8 +16,8 @@ describe("Task 19 frontend hardening", () => {
   });
 
   it("does not keep unused @tanstack/react-query in package.json", () => {
-    const pkg = JSON.parse(readFileSync(path.resolve(__dirname, "../../package.json"), "utf-8"));
-    expect(pkg.dependencies?.["@tanstack/react-query"]).toBeUndefined();
+    const deps = (pkg as { dependencies?: Record<string, string> }).dependencies;
+    expect(deps?.["@tanstack/react-query"]).toBeUndefined();
   });
 
   it("surfaces partial building load failures as alerts instead of 'no data'", async () => {
