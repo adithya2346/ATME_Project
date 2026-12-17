@@ -1,0 +1,20 @@
+# GPS Location & Live Weather Intelligence — Security & Privacy
+
+## 1. Threat Model & Mitigations
+
+| Threat / Risk | Control Implemented | Verification |
+|---|---|---|
+| Browser exposure of `GOOGLE_GEOCODING_API_KEY` | Key read strictly server-side in `api/location_routes.py` (`os.getenv("GOOGLE_GEOCODING_API_KEY")`); never returned in HTTP JSON/errors and no `VITE_*` / `NEXT_PUBLIC_*` variable used | Secret scan across `frontend/src/` and `frontend/dist/assets/*.js` (`0` matches); `test_reverse_geocode_missing_key_returns_503_without_secret` |
+| Persistent storage of user GPS coordinates | Coordinates stored solely in React in-memory state (`LocationWeatherContext.tsx`); zero writes to `localStorage`, `sessionStorage`, `document.cookie`, `IndexedDB`, files, or PostgreSQL | Automated assertions in `LocationService.test.tsx`; code scan of new frontend modules |
+| Coordinate / API key leakage in URLs, errors & logs | Client calls `POST /api/v1/location/reverse-geocode` with JSON body; `/api/v1/location/*` HTTP 422 handler strips raw `input` values so coordinates never echo back; ephemeral dedup keys use `sha256` digests; server redacts keys via `redact_secrets` | `test_reverse_geocode_success_coarse_and_no_secret_or_coord_logs`, `test_reverse_geocode_422_redacts_coordinates_while_other_routes_keep_contract`, `test_rate_bucket_capacity_is_bounded_and_dedup_key_is_hashed` |
+| Unauthenticated abuse & upstream quota exhaustion | Endpoint enforces `require_auth`, `BoundedSemaphore(8)`, strict `actor_id` sliding-window rate limiter (`ENERGIX_GEOCODE_RATE_LIMIT_PER_MIN=30`, ignoring spoofed `X-Forwarded-For`) with stale pruning & hard bucket cap (`2048`), plus client `30s` cooldown & `15s` ephemeral dedup | `test_reverse_geocode_requires_auth_and_validates_inputs`, `test_reverse_geocode_network_timeout_malformed_and_rate_limit`, `test_rate_bucket_capacity_is_bounded_and_dedup_key_is_hashed` |
+| SSRF / arbitrary upstream endpoints | Upstream URLs hardcoded cleanly (`https://maps.googleapis.com/maps/api/geocode/json` server-side; `https://api.open-meteo.com/v1/forecast` client-side); extra JSON request fields forbidden (`extra="forbid"`) | Verified in unit tests & static inspection |
+| Cross-user / post-logout location leakage | `LocationWeatherProvider` watches `token`: clearing/changing token aborts in-flight weather fetches, clears `WeatherService` LRU cache, and resets `LocationState` to `idle` | `LocationService.test.tsx`, `WeatherService.test.tsx`, `LocationWeatherUI.test.tsx` Workflow G |
+| Stale or mismatched location data injection | Monotonic `revisionRef` + `AbortController`; delayed responses from cleared or superseded locations are discarded; stale fallback restricted strictly to identical 2-decimal-rounded coordinates within `60 min` | `WeatherService.test.tsx`, `LocationWeatherUI.test.tsx` Workflow E & F |
+| Street-level over-disclosure in UI | Only coarse `place_label` (`city, region, country_code`) displayed by default; server proxy extracts coarse `locality`/`city`/`region`/`country` and strips `formatted_address` | `test_reverse_geocode_success_coarse_and_no_secret_or_coord_logs`, `LocationWeatherUI.test.tsx` |
+
+## 2. Provider Data Retention & Known Limitations
+- **Coordinate Rounding:** Open-Meteo receives coordinates rounded to 2 decimal places (~1.1 km grid). This reduces spatial precision but does **not** render a user anonymous.
+- **Third-Party Retention:** When enabled, Google Geocoding API receives exact coordinates transiently over TLS and Open-Meteo receives rounded coordinates over TLS. ENERGIX AI cannot guarantee third-party server retention policies beyond their published terms; users are informed prior to granting consent.
+- **Open-Meteo Licensing:** Current weather responses are attributed visibly (`Weather data by Open-Meteo.com` / `CC BY 4.0`). Open-Meteo's free tier is limited to **non-commercial use**; commercial deployment requires an appropriate Open-Meteo commercial subscription.
+- **Not a Security Certification:** Controls are verified against mocked and bounded integration checks, not external penetration testing.
