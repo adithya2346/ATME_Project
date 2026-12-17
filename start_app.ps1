@@ -72,7 +72,7 @@ $apiProc = $null
 $dashProc = $null
 try {
     Write-Host "Verifying PostgreSQL schema migrations (alembic upgrade head)..."
-    $envMode = ($env:ENERGIX_ENV | ForEach-Object { $_.Trim().ToLowerInvariant() })
+    $envMode = if ($env:ENERGIX_ENV) { $env:ENERGIX_ENV.Trim().ToLowerInvariant() } else { "development" }
     if (-not $env:ENERGIX_JWT_SECRET -and ($envMode -notin @("production", "prod", "staging")) -and -not $env:ENERGIX_ALLOW_EPHEMERAL_JWT) {
         $env:ENERGIX_ALLOW_EPHEMERAL_JWT = "true"
         Write-Host "Notice: ENERGIX_JWT_SECRET is unset; enabling ENERGIX_ALLOW_EPHEMERAL_JWT=true for this local dev session."
