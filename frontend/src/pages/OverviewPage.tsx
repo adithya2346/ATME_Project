@@ -1,8 +1,11 @@
 import { useMemo } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { ForecastResponse, ReadingPoint, V1Building } from "../lib/api";
+import { lazy, Suspense } from "react";
 import { Eyebrow, HeroFigure } from "../components/EnergixBrand";
 import { ChartPoint, RechartsEnergyChart } from "../components/RechartsEnergyChart";
+
+const LocationWeatherCard = lazy(() => import("../components/LocationWeatherCard"));
 
 function MapeComparisonBar({ label, value, max, tone }: { label: string; value: number; max: number; tone: "model" | "baseline" }) {
   return (
@@ -139,6 +142,10 @@ export default function OverviewPage({
           </div>
         </div>
       )}
+
+      <Suspense fallback={<div className="glass-panel rounded-3xl p-5 text-xs text-muted-foreground">Loading location &amp; weather module…</div>}>
+        <LocationWeatherCard selectedBuildingLabel={selectedBuilding?.display_name || selectedBuilding?.building_id} />
+      </Suspense>
     </div>
   );
 }

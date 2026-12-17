@@ -28,6 +28,7 @@ import {
 import { readSession } from "./lib/session";
 import { Backdrop, LogoMark, StatusBadge } from "./components/EnergixBrand";
 import OnboardingWizard from "./components/OnboardingWizard";
+import { LocationWeatherProvider } from "./context/LocationWeatherContext";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
 const ConsumptionPage = lazy(() => import("./pages/ConsumptionPage"));
@@ -106,11 +107,13 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Workspace
-        key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
-        session={session}
-        setSession={setSession}
-      />
+      <LocationWeatherProvider token={session?.token ?? null}>
+        <Workspace
+          key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
+          session={session}
+          setSession={setSession}
+        />
+      </LocationWeatherProvider>
     </QueryClientProvider>
   );
 }
