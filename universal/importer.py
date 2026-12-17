@@ -122,14 +122,15 @@ def load_canonical_facility_slice(
     start_utc: datetime | None = None,
     end_utc: datetime | None = None,
     limit_hours: int | None = None,
-    canonical_path: Path = DEFAULT_CANONICAL_PATH,
+    canonical_path: Path | None = None,
     registry_path: Path = FACILITY_REGISTRY_PATH,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Stream canonical_hourly archive cleanly for one verified facility without full-file RAM spike."""
+    resolved_canonical = canonical_path or DEFAULT_CANONICAL_PATH
     if dataset_id not in SUPPORTED_IMPORT_DATASETS:
         raise ValueError(f"Unsupported dataset_id '{dataset_id}'. Expected one of {sorted(SUPPORTED_IMPORT_DATASETS)}.")
-    if not canonical_path.exists():
-        raise FileNotFoundError(f"Canonical hourly archive missing at '{canonical_path}'.")
+    if not resolved_canonical.exists():
+        raise FileNotFoundError(f"Canonical hourly archive missing at '{resolved_canonical}'.")
 
     facilities = load_facility_registry(registry_path)
     fac_match = next(
@@ -158,7 +159,7 @@ def load_canonical_facility_slice(
         "quality_flag",
     ]
     matched_chunks: list[pd.DataFrame] = []
-    for chunk in pd.read_csv(canonical_path, usecols=usecols, chunksize=100_000):
+    for chunk in pd.read_csv(resolved_canonical, usecols=usecols, chunksize=100_000):
         sub = chunk[(chunk["dataset_id"] == dataset_id) & (chunk["building_id"] == source_building_id)]
         if not sub.empty:
             matched_chunks.append(sub)
@@ -204,7 +205,7 @@ def run_historical_import(
     end_utc: datetime | None = None,
     limit_hours: int | None = None,
     dry_run: bool = True,
-    canonical_path: Path = DEFAULT_CANONICAL_PATH,
+    canonical_path: Path | None = None,
     registry_path: Path = FACILITY_REGISTRY_PATH,
 ) -> dict[str, Any]:
     """Preview (dry_run=True) or idempotently import verified historical observations into PostgreSQL."""
