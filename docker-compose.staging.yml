@@ -42,6 +42,7 @@ services:
       ENERGIX_AUTH_RATE_LIMIT_PER_MIN: ${ENERGIX_AUTH_RATE_LIMIT_PER_MIN:-120}
       GOOGLE_GEOCODING_API_KEY: ${GOOGLE_GEOCODING_API_KEY:-}
       ENERGIX_GEOCODE_RATE_LIMIT_PER_MIN: ${ENERGIX_GEOCODE_RATE_LIMIT_PER_MIN:-30}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-172.28.42.10,127.0.0.1}
     expose:
       - "8000"
     volumes:
@@ -85,7 +86,8 @@ services:
       - energix_staging_caddy_data:/data
       - energix_staging_caddy_config:/config
     networks:
-      - energix_internal
+      energix_internal:
+        ipv4_address: 172.28.42.10
     security_opt:
       - no-new-privileges:true
 
@@ -99,3 +101,6 @@ volumes:
 networks:
   energix_internal:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.42.0/24
