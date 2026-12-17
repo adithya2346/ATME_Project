@@ -50,10 +50,26 @@ export interface ReadingPoint {
   revision: number;
 }
 
+export interface AnomalyItem {
+  id?: number;
+  timestamp: string;
+  severity: string;
+  observed_value: number | null;
+  expected_value: number | null;
+  detection_method: string;
+  anomaly_class: string;
+  supporting_explanation: string;
+  data_quality: string;
+  investigation_status: string;
+  resolution_notes?: string | null;
+  acknowledged_by?: string | null;
+}
+
 export interface ForecastResponse {
   building_id: string;
   run_id: string;
   model_id: string;
+  routing_reason?: string;
   version: number;
   forecast_origin_utc: string;
   degraded: boolean;
@@ -66,16 +82,25 @@ export interface ForecastResponse {
   }>;
 }
 
-export interface AnomalyItem {
-  timestamp: string;
-  severity: string;
-  observed_value: number | null;
-  expected_value: number | null;
-  detection_method: string;
-  anomaly_class: string;
-  supporting_explanation: string;
-  data_quality: string;
-  investigation_status: string;
+export interface HistoricalCatalogDataset {
+  dataset_id: string;
+  dataset_name: string;
+  source_url: string;
+  license: string;
+  domain: string;
+  sampling_frequency: string;
+  energy_unit: string;
+  provenance_class: string;
+  facility_count: number;
+  known_limitations: string;
+  facilities: Array<{
+    building_id: string;
+    site_id: string | null;
+    category: string;
+    observations: number;
+    date_range: string | null;
+    license: string | null;
+  }>;
 }
 
 export interface RecommendationResponse {
@@ -90,18 +115,21 @@ export interface RecommendationResponse {
     carbon_factor_kg_per_kwh: number;
     assumption_source: string;
   };
-  recommendations: Array<{
-    title: string;
-    domain: string;
-    formula: string;
-    analysis_window_days: number;
-    estimated_energy_saving_kwh: number;
-    estimated_daily_saving_kwh: number;
-    estimated_cost_saving: number;
-    currency: string;
-    estimated_co2_kg: number;
-    reason: string;
-  }>;
+    recommendations: Array<{
+      rule_key?: string;
+      tracking_status?: string;
+      tracking_notes?: string | null;
+      title: string;
+      domain: string;
+      formula: string;
+      analysis_window_days: number;
+      estimated_energy_saving_kwh: number;
+      estimated_daily_saving_kwh: number;
+      estimated_cost_saving: number;
+      currency: string;
+      estimated_co2_kg: number;
+      reason: string;
+    }>;
   disclaimer: string;
 }
 
@@ -161,6 +189,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  logout: (token: string) =>
+    request<{ status: string }>("/api/v1/auth/logout", { method: "POST" }, token),
   listBuildings: (token: string) => request<{ organization_id: string; buildings: V1Building[] }>("/api/v1/buildings", {}, token),
   registerBuilding: (
     token: string,
@@ -213,13 +243,13 @@ export const api = {
       {},
       token
     ),
-  generateForecast: (token: string, bid: string) =>
+  generateForecast: (token: string, bid: string, options: { mode?: "live" | "historical" | "replay"; model_family?: "auto" | "lightgbm" | "xgboost" } = {}) =>
     request<ForecastResponse>(
       "/api/v1/forecast/generate",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ building_id: bid }),
+        body: JSON.stringify({ building_id: bid, ...options }),
       },
       token
     ),
@@ -239,12 +269,132 @@ export const api = {
     request<Record<string, unknown>>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {}, token),
   industrialAnalytics: (token: string, bid: string) =>
     request<Record<string, unknown>>(`/api/v1/industrial/${encodeURIComponent(bid)}/analytics`, {}, token),
-  getAnomalies: (token: string, bid: string) =>
-    request<{ building_id: string; count: number; anomalies: AnomalyItem[] }>(`/api/v1/anomalies/${encodeURIComponent(bid)}`, {}, token),
-  getRecommendations: (token: string, bid: string) =>
-    request<RecommendationResponse>(`/api/v1/recommendations/${encodeURIComponent(bid)}`, {}, token),
+  getAnomalies: (token: string, bid: string, mode?: string) =>
+    request<{ building_id: string; count: number; anomalies: AnomalyItem[] }>(
+      mode ? `/api/v1/anomalies/${encodeURIComponent(bid)}?mode=${encodeURIComponent(mode)}` : `/api/v1/anomalies/${encodeURIComponent(bid)}`,
+      {},
+      token
+    ),
+  updateAnomalyStatus: (
+    token: string,
+    bid: string,
+    anomalyId: number,
+    payload: { investigation_status: "open" | "acknowledged" | "resolved" | "dismissed"; resolution_notes?: string }
+  ) =>
+    request<Record<string, unknown>>(
+      `/api/v1/anomalies/${encodeURIComponent(bid)}/${anomalyId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
+  getRecommendations: (token: string, bid: string, mode?: string) =>
+    request<RecommendationResponse>(
+      mode ? `/api/v1/recommendations/${encodeURIComponent(bid)}?mode=${encodeURIComponent(mode)}` : `/api/v1/recommendations/${encodeURIComponent(bid)}`,
+      {},
+      token
+    ),
+  updateRecommendationStatus: (
+    token: string,
+    bid: string,
+    payload: { rule_key: string; status: "open" | "in_progress" | "implemented" | "dismissed"; notes?: string }
+  ) =>
+    request<Record<string, unknown>>(
+      `/api/v1/recommendations/${encodeURIComponent(bid)}/status`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
   getDatasets: (token: string) => request<{ datasets: Array<Record<string, unknown>> }>("/api/v1/datasets", {}, token),
+  historicalCatalog: (token: string) =>
+    request<{ datasets: HistoricalCatalogDataset[]; external_blocked: Array<{ dataset_id: string; dataset_name: string; status: string; reason: string }>; canonical_archive_available: boolean }>(
+      "/api/v1/datasets/historical-catalog",
+      {},
+      token
+    ),
+  historicalImport: (
+    token: string,
+    payload: {
+      dataset_id: string;
+      source_building_id: string;
+      target_building_id?: string;
+      display_name?: string;
+      limit_hours?: number;
+      dry_run: boolean;
+    }
+  ) =>
+    request<Record<string, unknown>>(
+      "/api/v1/datasets/historical-import",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
+  probeGateway: (token: string, payload: { protocol: "http_json" | "mqtt_tcp" | "modbus_tcp"; endpoint: string; timeout_s?: number }) =>
+    request<{ protocol: string; endpoint: string; reachable: boolean; status: string; detail: string }>(
+      "/api/v1/meters/gateway-probe",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
   getModels: (token: string) => request<{ models: Array<Record<string, unknown>> }>("/api/v1/models", {}, token),
+  modelsComparison: (token: string) => request<Record<string, unknown>>("/api/v1/models/comparison", {}, token),
+  listJobs: (token: string) => request<{ jobs: Array<Record<string, unknown>> }>("/api/v1/jobs", {}, token),
+  getReport: (token: string, bid: string, params: { report_type?: string; mode?: string; start?: string; end?: string }) => {
+    const qs = new URLSearchParams();
+    if (params.report_type) qs.set("report_type", params.report_type);
+    if (params.mode) qs.set("mode", params.mode);
+    if (params.start) qs.set("start", params.start);
+    if (params.end) qs.set("end", params.end);
+    return request<Record<string, unknown>>(`/api/v1/reports/${encodeURIComponent(bid)}?${qs.toString()}`, {}, token);
+  },
+  downloadReportExport: async (
+    token: string,
+    bid: string,
+    params: { format: "csv" | "html"; report_type?: string; mode?: string; start?: string; end?: string }
+  ) => {
+    const qs = new URLSearchParams({ format: params.format });
+    if (params.report_type) qs.set("report_type", params.report_type);
+    if (params.mode) qs.set("mode", params.mode);
+    if (params.start) qs.set("start", params.start);
+    if (params.end) qs.set("end", params.end);
+    const res = await fetch(`${API_BASE_URL}/api/v1/reports/${encodeURIComponent(bid)}/export?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new ApiError(res.status, await res.text());
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `energix-report-${bid}.${params.format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+  realtimeStatus: (mode: "live" | "replay" = "live") => request<Record<string, unknown>>(`/status?mode=${mode}`),
+  realtimeRollingMetrics: (mode: "live" | "replay" = "replay") => request<Record<string, unknown>>(`/metrics/rolling?mode=${mode}`),
+  replayStatus: () => request<Record<string, unknown>>("/replay/status"),
+  replayControl: (action: "start" | "pause" | "resume" | "step" | "reset", apiKey: string, payload?: Record<string, unknown>) =>
+    request<Record<string, unknown>>(
+      `/replay/${action}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(apiKey ? { "X-API-Key": apiKey } : {}),
+        },
+        body: payload ? JSON.stringify(payload) : undefined,
+      }
+    ),
   promoteModel: (token: string, modelId: string) =>
     request<Record<string, unknown>>(`/api/v1/models/${encodeURIComponent(modelId)}/promote`, { method: "POST" }, token),
   getTariffs: (token: string) => request<{ tariffs: Array<Record<string, unknown>> }>("/api/v1/tariffs", {}, token),
