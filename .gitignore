@@ -1,0 +1,25 @@
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+model/.venv/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Runtime databases and logs
+runtime/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+
+# Raw downloaded datasets (never commit large raw CSVs)
+data/raw/
+data/*.tmp
+data/.*.lock
+model/artifacts/.*.lock
