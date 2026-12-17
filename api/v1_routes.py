@@ -487,7 +487,13 @@ def v1_register(
             assumption_source="Default illustrative organization tariff (configurable)",
         )
     )
-    token = create_access_token(user_id=user_id, email=email_norm, org_id=org_id, role="owner")
+    try:
+        token = create_access_token(user_id=user_id, email=email_norm, org_id=org_id, role="owner")
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service misconfigured: set ENERGIX_JWT_SECRET (or ENERGIX_ALLOW_EPHEMERAL_JWT=true in local dev).",
+        ) from exc
     csrf_token = _set_auth_cookies(response, request, token)
     user_payload = {
         "id": user_id,
@@ -522,7 +528,13 @@ def v1_login(
     mem = session.scalar(select(OrganizationMember).where(OrganizationMember.user_id == user.id))
     if mem is None:
         raise HTTPException(status_code=403, detail="User is not assigned to an organization.")
-    token = create_access_token(user_id=user.id, email=user.email, org_id=mem.organization_id, role=mem.role)
+    try:
+        token = create_access_token(user_id=user.id, email=user.email, org_id=mem.organization_id, role=mem.role)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service misconfigured: set ENERGIX_JWT_SECRET (or ENERGIX_ALLOW_EPHEMERAL_JWT=true in local dev).",
+        ) from exc
     csrf_token = _set_auth_cookies(response, request, token)
     user_payload = {
         "id": user.id,
