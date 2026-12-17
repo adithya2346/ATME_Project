@@ -13,6 +13,8 @@ from typing import Any, TypeVar
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -24,6 +26,7 @@ from api.realtime_routes import (
 )
 from api.v1_routes import v1_router
 from api.nilm_routes import nilm_router
+from api.location_routes import location_router
 from realtime.scheduler import DayAheadScheduler
 from recommend import config as recommend_config
 from recommend.engine import RecommendationDataError, generate_recommendations
@@ -190,6 +193,54 @@ app.add_middleware(
 app.include_router(realtime_router)
 app.include_router(v1_router)
 app.include_router(nilm_router)
+app.include_router(location_router)
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def _sanitize_location_errors(errors: Any) -> Any:
+    """Strip raw input payloads and sensitive values from /api/v1/location validation errors."""
+    if not isinstance(errors, list):
+        return _json_safe(errors)
+    cleaned: list[dict[str, Any]] = []
+    for item in errors:
+        if not isinstance(item, dict):
+            cleaned.append({"msg": "Invalid request payload."})
+            continue
+        entry = {
+            "type": item.get("type"),
+            "loc": item.get("loc"),
+            "msg": item.get("msg"),
+        }
+        cleaned.append(_json_safe(entry))
+    return cleaned
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Preserve default FastAPI 422 contract globally while redacting sensitive location inputs and handling non-finite floats."""
+    if request.url.path.startswith("/api/v1/location"):
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": _sanitize_location_errors(exc.errors())},
+        )
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except (ValueError, TypeError):
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": _json_safe(exc.errors())},
+        )
 
 
 @app.exception_handler(HTTPException)

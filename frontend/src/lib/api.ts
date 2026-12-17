@@ -1,5 +1,7 @@
+import type { ReverseGeocodeResult } from "../types/locationWeather";
+
 /**
- * Typed FastAPI client for ENERGIX AI 3.0.
+ * Typed FastAPI client for ENERGIX AI.
  * Zero mock fallbacks: every endpoint surfaces explicit HTTP or connectivity errors.
  */
 
@@ -191,6 +193,16 @@ export const api = {
     }),
   logout: (token: string) =>
     request<{ status: string }>("/api/v1/auth/logout", { method: "POST" }, token),
+  reverseGeocode: (token: string, payload: { latitude: number; longitude: number }) =>
+    request<ReverseGeocodeResult>(
+      "/api/v1/location/reverse-geocode",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
   listBuildings: (token: string) => request<{ organization_id: string; buildings: V1Building[] }>("/api/v1/buildings", {}, token),
   registerBuilding: (
     token: string,
