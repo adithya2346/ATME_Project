@@ -52,6 +52,9 @@ jobs:
       - name: Verify dependency compatibility
         run: python -m pip check
 
+      - name: Run secret scan across tracked repository files
+        run: python scripts/secret_scan.py
+
       - name: Apply Alembic migrations against PostgreSQL 16
         run: python -m alembic upgrade head
 
