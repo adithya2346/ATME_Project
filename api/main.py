@@ -73,12 +73,12 @@ class BuildingsResponse(BaseModel):
     buildings: list[str] = Field(
         ...,
         description="List of available building identifiers.",
-        example=["B1", "B2", "B3", "B4", "B5"],
+        example=["Hog_education_Casandra", "Hog_education_Donnie", "Hog_education_Jewel"],
     )
     data_source: str = Field(
         ...,
-        description="Label indicating whether the returned data is sample or live.",
-        example="sample",
+        description="Label indicating whether the returned data is real, synthetic, or sample.",
+        example="real",
     )
 
 
@@ -265,6 +265,21 @@ def _read_with_consistent_run_id(
     )
 
 
+def _any_live_artifact_exists() -> bool:
+    return any(
+        p.exists()
+        for p in (SOURCE_JSON_PATH, FORECAST_CSV_PATH, CLEAN_CSV_PATH, METRICS_JSON_PATH)
+    )
+
+
+def get_buildings_handler_guard() -> None:
+    if not SOURCE_JSON_PATH.exists() and _any_live_artifact_exists():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Source metadata 'data/source.json' is missing while dataset artifacts exist.",
+        )
+
+
 @app.get(
     "/buildings",
     response_model=BuildingsResponse,
@@ -276,8 +291,9 @@ def _read_with_consistent_run_id(
         503: {"model": ErrorResponse, "description": "Model outputs unverified or updating"},
     },
 )
-def get_buildings() -> BuildingsResponse:
-    """Return dynamic building IDs from Member 1 outputs, or sample data when absent."""
+def get_buildings(response: Response) -> BuildingsResponse:
+    """Return dynamic building IDs from Member 1 outputs, or explicit sample data when none exist."""
+    get_buildings_handler_guard()
     if SOURCE_JSON_PATH.exists():
         def _read_source_buildings() -> list[str]:
             payload = json.loads(SOURCE_JSON_PATH.read_text(encoding="utf-8"))
@@ -293,27 +309,17 @@ def get_buildings() -> BuildingsResponse:
         if not buildings:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No buildings available.")
         mode = str((source or {}).get("mode", "real")).strip() or "real"
+        response.headers["X-Data-Mode"] = mode
+        response.headers["X-Metrics-Verified"] = "true"
         return BuildingsResponse(buildings=buildings, data_source=mode)
-
-    for csv_path in (FORECAST_CSV_PATH, CLEAN_CSV_PATH):
-        if csv_path.exists():
-            try:
-                df = pd.read_csv(csv_path, usecols=["building_id"])
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Failed to read buildings from '{csv_path}': {exc}",
-                ) from exc
-            buildings = sorted(df["building_id"].dropna().astype(str).str.strip().unique().tolist())
-            if not buildings:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No buildings available.")
-            return BuildingsResponse(buildings=buildings, data_source="csv")
 
     if not SAMPLE_BUILDINGS:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No buildings available.",
         )
+    response.headers["X-Data-Mode"] = "sample"
+    response.headers["X-Metrics-Verified"] = "false"
     return BuildingsResponse(
         buildings=SAMPLE_BUILDINGS,
         data_source="sample",
@@ -418,17 +424,18 @@ def _parse_forecast_rows(df: pd.DataFrame, building_id: str) -> list[ForecastPoi
     },
 )
 def get_forecast(
+    response: Response,
     building_id: str = Query(
         ...,
         min_length=1,
-        description="Building identifier (e.g., B1).",
-        examples=["B1"],
+        description="Building identifier (e.g., Hog_education_Casandra).",
+        examples=["Hog_education_Casandra"],
     ),
 ) -> list[ForecastPoint]:
     """Return actual and predicted energy consumption for the requested building.
 
     Reads from ``data/forecast.csv`` when present; falls back to clearly labelled
-    internal sample data when the CSV file does not exist.
+    internal sample data only when no Member 1 artifacts exist on disk.
     """
     normalized_id = building_id.strip()
     if not normalized_id:
@@ -438,17 +445,24 @@ def get_forecast(
         )
 
     if FORECAST_CSV_PATH.exists():
-        _, points = _read_with_consistent_run_id(
+        if not SOURCE_JSON_PATH.exists():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Source metadata 'data/source.json' is missing while forecast.csv exists.",
+            )
+        source, points = _read_with_consistent_run_id(
             SOURCE_JSON_PATH,
             {"forecast.csv": FORECAST_CSV_PATH},
             lambda: _parse_forecast_rows(_load_forecast_dataframe(FORECAST_CSV_PATH), normalized_id),
         )
+        response.headers["X-Data-Mode"] = str((source or {}).get("mode", "real")).strip() or "real"
+        response.headers["X-Metrics-Verified"] = "true"
         return points
 
-    if SOURCE_JSON_PATH.exists():
+    if _any_live_artifact_exists():
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Forecast CSV '{FORECAST_CSV_PATH}' is missing while source metadata exists.",
+            detail=f"Forecast CSV '{FORECAST_CSV_PATH}' is missing while other dataset artifacts exist.",
         )
 
     sample_rows = SAMPLE_FORECAST_DATA.get(normalized_id)
@@ -458,6 +472,8 @@ def get_forecast(
             detail=f"Building '{normalized_id}' not found in sample forecast data.",
         )
 
+    response.headers["X-Data-Mode"] = "sample"
+    response.headers["X-Metrics-Verified"] = "false"
     return [ForecastPoint(**row) for row in sample_rows]
 
 
@@ -667,10 +683,11 @@ def _building_exists_in_sources(
     },
 )
 def get_recommendations(
+    response: Response,
     building_id: str = Query(
         ...,
-        description="Building identifier (e.g., B1).",
-        examples=["B1"],
+        description="Building identifier (e.g., Hog_education_Casandra).",
+        examples=["Hog_education_Casandra"],
     ),
 ) -> list[RecommendationItem]:
     """Return explainable energy optimization recommendations for a building."""
@@ -712,13 +729,23 @@ def get_recommendations(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="Verified CSV inputs are missing while source metadata exists.",
                 )
-            _, raw_recs = _read_with_consistent_run_id(
+            source, raw_recs = _read_with_consistent_run_id(
                 source_path,
                 {"clean.csv": clean_path, "forecast.csv": forecast_path},
                 _compute_recommendations,
             )
+            response.headers["X-Data-Mode"] = str((source or {}).get("mode", "real")).strip() or "real"
+            response.headers["X-Metrics-Verified"] = "true"
         else:
+            if clean_path == CLEAN_CSV_PATH and forecast_path == FORECAST_CSV_PATH and _any_live_artifact_exists():
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Source metadata 'data/source.json' is missing while dataset artifacts exist.",
+                )
             raw_recs = _compute_recommendations()
+            response.headers["X-Data-Mode"] = (
+                "sample" if not clean_path.exists() and not forecast_path.exists() else "custom"
+            )
     except HTTPException:
         raise
     except RecommendationDataError as exc:
