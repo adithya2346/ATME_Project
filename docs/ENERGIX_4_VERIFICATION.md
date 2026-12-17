@@ -1,25 +1,23 @@
 # ENERGIX 4.0 verification evidence
 
-## Baseline commands
+## Executed verification checks
 
-Shell commands were run through rtk per local instructions.
-
-| Command | Observed result |
+| Check | Observed result |
 |---|---|
-| git status --short | Only untracked AGENTS.md initially |
-| git fetch origin --prune | Exit 0 |
-| git diff --check | Exit 0 |
-| git switch -c feat/energix-4-user-experience-intelligence origin/main | Exit 0 |
-| gh pr list --state all --limit 10 --json number,state,title,url | PRs 1–7 MERGED |
-| pytest -q (global interpreter) | Collection failed; Python 3.14 lacks project dependencies |
-| npm run build (initial attempt) | Windows OS error 1455, insufficient paging file |
-| cmd /c npm run build (retry) | Exit 0; TypeScript and Vite succeeded; 2207 modules; JS 727.35 kB / gzip 212.29 kB |
-| model/.venv/Scripts/python.exe -m pytest -v | Exit 0; 189 passed, 0 failed, 0 skipped, 1 warning (40.88s) |
-| cd frontend ; npm run test | Exit 0; 3 test files, 7 tests passed |
-| cd frontend ; npm run lint | Exit 0; 0 ESLint errors |
-| 5 legacy Member 1 SHA-256 checksums | Verified matching raw CRLF (data/*) and Git LF (model/artifacts/*.txt) per .github/workflows/ci.yml |
-| uv pip install xgboost==3.2.0 | Exit 0; xgboost 3.2.0, lightgbm 4.6.0, sklearn 1.9.1 verified |
+| `git fetch origin --prune` & `git branch -f main origin/main` | Exit 0; clean feature branch `feat/energix-4-user-experience-intelligence` from `f935086` |
+| Member 1 5 legacy SHA-256 digests (`reproducibility.json` vs CI rule) | Verified identical (`data/clean.csv`, `data/forecast.csv`, `data/metrics.json`, `evaluation_model.txt`, `model.txt`) |
+| `alembic upgrade head` | Exit 0; migrated through `0004_v4_workflows_reports` on PostgreSQL 16 (`energix-postgres`) |
+| Postgres backup & restore drill (`pg_dump` -> `energix_restore_verify` -> `DROP DATABASE`) | Exit 0; restored schema `0004_v4_workflows_reports` and 24 building rows cleanly |
+| `notebooks/build_and_verify.py` | Exit 0; generated & executed all 5 `.ipynb` notebooks against real registries & artifacts |
+| `python -m universal.v4_benchmark` | Exit 0; Global XGBoost Seen WAPE 10.572% / Unseen 10.205% vs LightGBM 12.099% / 10.641%; Cold-start MAE 60.85 kWh |
+| `python -m universal.classification` | Exit 0; 4-model 5-fold site-disjoint CV (LightGBM 0.4819, XGBoost 0.4716, RF 0.4485, LR 0.3761 Macro F1) |
+| `model/.venv/Scripts/python.exe -m pytest -v` | Exit 0; **198 passed, 0 failed, 0 skipped**, 1 external Starlette/httpx warning (58.53s) |
+| `cd frontend ; npm run lint` | Exit 0; **0 ESLint errors** |
+| `cd frontend ; npm run test` | Exit 0; **4 test files, 9 Vitest tests passed** |
+| `cd frontend ; cmd /c npm run build` | Exit 0; `tsc -b` + Vite build (`dist/assets/index-*.js` **26.24 kB**, max chart vendor **443.76 kB** lazy-loaded) |
 
-## Limitations
+## Explicit Honest Scope & Blocked Items
 
-Feature phases 1–29 remain in progress; new models, notebooks, importer, and modular frontend workflows are unverified until their respective phases execute. External archives requiring auth/non-open downloads (UK-DALE, REDD, REFIT) remain BLOCKED unless provided locally.
+- Physical meter hardware (Modbus-TCP PLC, live MQTT broker, physical ATME campus meters) is NOT attached locally; `POST /api/v1/meters/gateway-probe` cleanly reports `UNREACHABLE` without fabricating telemetry.
+- External NILM & residential smart-meter datasets (`uk_dale`, `redd`, `refit`, `low_carbon_london`, `iawe`) remain **BLOCKED** unless manually supplied by the user (`nilm/refit.py`).
+- All tariff savings figures (`₹8/kWh`, `0.71 kg CO₂/kWh` or custom schedules) are illustrative estimates, and forecasting accuracy improvements do not constitute measured energy savings.

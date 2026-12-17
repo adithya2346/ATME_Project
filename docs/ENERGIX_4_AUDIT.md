@@ -16,30 +16,23 @@ Objective: establish the integrated baseline before changing functionality.
 - Correct-environment baseline suite started; result pending.
 - Windows repeatedly reported insufficient paging-file capacity (1455 / 800705af), including failure to initialize PowerShell. Treat this as an environment limitation, not a passing verification.
 
-## Preliminary capability comparison
+## Final v4 Capability Comparison Matrix
 
-| Capability | Existing evidence | Requested addition | Status |
+| Capability | Existing evidence | V4 Implementation & Evidence | Status |
 |---|---|---|---|
-| Global LightGBM | universal/forecasting.py; historical evaluation artifacts | Preserve and independently verify | VERIFIED |
-| Cold-start routing | universal/personalization.py has 24/192/720 hour thresholds | Add lag-free cold-start model + eligibility enforcement | PARTIAL |
-| Personalization | Existing LightGBM/blend validation and rollback | Add Ridge calibration comparison + durable DB job recovery | PARTIAL |
-| PostgreSQL API | api/v1_routes.py; PostgreSQL 16 + Alembic 0003 | Harden auth/rate-limit, job recovery, anomaly workflow, reports | VERIFIED |
-| Global/single-building XGBoost | xgboost==3.2.0 added to requirements.txt & venv | Fair benchmark vs LightGBM on identical chronological splits | MISSING |
-| Consumption/reports | universal/consumption.py + ConsumptionPage.tsx CSV | Expand ReportsPage (daily/weekly/monthly/forecast/anomaly/NILM + PDF/CSV) | PARTIAL |
-| Modular React | App.tsx still monolithic (~1,171 lines) beyond Consumption/Reports | Split into lazy pages + onboarding wizard + live/replay console | PARTIAL |
-| ESLint/Vitest | ESLint 9.39.5 + Vitest 5.1.2 (7 tests pass) installed | Expand component & workflow tests across new pages | PARTIAL |
-| EDA | Raw registries exist in data/registry/ | Executable reproducible notebooks (notebooks/01..05) | MISSING |
-| Guided Historical Import | BDG2/UCI files on disk (`data/raw`, `data/external`) | Self-service BDG2/UCI dry-run & chunked PostgreSQL importer | MISSING |
-| Classifier & Routing Audit | universal/classification.py (Macro F1 0.4819, <0.55 UNKNOWN) | Site-disjoint XGBoost vs LightGBM audit + UI abstention handling | PARTIAL |
-| Hardware / Gateway Connectors | None beyond JSON/CSV API ingestion | MQTT/Modbus-TCP/HTTP adapter module failing honestly offline | MISSING |
-| Circuit-level NILM | nilm/seq2point_cnn.pt verified; REFIT/UK-DALE/REDD gated | Honest REFIT/UK-DALE/REDD + London/iAWE probe & UI status | VERIFIED |
-| Bundle & Code Splitting | Initial App chunk 727.35 kB JS | Reduce initial entry well below 500 kB via lazy routes | PARTIAL |
-| Startup & Env Portability | start_app.ps1 (Streamlit/API) | Unified v4 startup script & complete .env.example | PARTIAL |
-| CI/CD Pipeline | GitHub Actions passes Python + Postgres + Vite + Vitest/ESLint | Keep green as v4 features & notebooks are added | VERIFIED |
-
-## Phase 0 Verification Complete
-- Local `main` fast-forwarded to `origin/main` (`f935086`).
-- Legacy 5 Member 1 SHA-256 checksums (`data/clean.csv`, `data/forecast.csv`, `data/metrics.json`, `model/artifacts/evaluation_model.txt`, `model/artifacts/model.txt`) verified matching `.github/workflows/ci.yml` cross-platform LF/raw expectations.
-- `model/.venv` full Python suite: `189 passed, 0 failed, 0 skipped` (`40.88s`), including `39 passed` on `tests/test_{v4_data_integrity,eligibility_v4,consumption_v4}.py`.
-- `frontend/`: Vitest `7/7 passed`, ESLint `0` errors.
-- `xgboost==3.2.0` installed and pinned in `requirements.txt`.
+| Global LightGBM | `universal/forecasting.py`; `universal_evaluation.json` | Preserved & verified (12.099% seen / 10.641% unseen WAPE) | VERIFIED |
+| Cold-start routing | `universal/personalization.py` + `coldstart_lgbm.txt` | Lag-free cold-start prior + strict hourly 24/192/720h eligibility | VERIFIED |
+| Personalization | `universal/personalization.py` + `api/v1_routes.py` | Local LightGBM, Blend & Ridge calibration gate + rollback + job recovery | VERIFIED |
+| PostgreSQL API & Security | Alembic `0004_v4_workflows_reports`, `db/repository.py`, `api/v1_routes.py` | JWT revocation (`/logout`), auth rate-limit, production secret guard, persisted anomaly/rec status | VERIFIED |
+| Global/single-building XGBoost | `universal/v4_benchmark.py`, `universal_xgb.json`, `v4_model_comparison.json` | Fair comparison (Global XGB 10.572% seen / 10.205% unseen; Single vs Global 15-bld 15.24% vs 14.55%) | VERIFIED |
+| Consumption & Reports | `universal/consumption.py`, `universal/reports.py`, `ConsumptionPage.tsx`, `ReportsPage.tsx` | Multi-type report assembly + CSV & printable HTML/PDF export + full reconciliation | VERIFIED |
+| Modular React Frontend | `frontend/src/App.tsx` + 10 lazy route modules + `OnboardingWizard.tsx` | Grouped navigation, guided onboarding, live/replay ops, historical import UI, TanStack cache reset | VERIFIED |
+| ESLint / Vitest | `frontend/eslint.config.js`, `frontend/vitest.config.ts`, 4 test files | ESLint `0` errors + Vitest `9/9` passed | VERIFIED |
+| Reproducible EDA Notebooks | `notebooks/01_dataset_overview.ipynb`..`05_nilm_evaluation.ipynb`, `build_and_verify.py` | Executed against canonical registry & real metrics | VERIFIED |
+| Guided Historical Import | `universal/importer.py`, `/api/v1/datasets/historical-{catalog,import}` | Dry-run preview & idempotent chunked PostgreSQL import (`historical_data` provenance) | VERIFIED |
+| Classifier & Routing Audit | `universal/classification.py`, `classification_report.json` | 4-model 5-fold site-disjoint CV (LightGBM 0.4819, XGBoost 0.4716 Macro F1, `<0.55 UNKNOWN`) | VERIFIED |
+| Hardware / Gateway Connectors | `universal/connectors.py`, `/api/v1/meters/gateway-probe` | Honest Modbus-TCP / MQTT / HTTP probe reporting `UNREACHABLE` offline (no fake data) | VERIFIED |
+| Circuit-level NILM | `nilm/seq2point_cnn.pt`, `AppliancesPage.tsx` | Preserved causal CNN, residual disclosure, UK-DALE/REDD/REFIT/LCL/iAWE marked `BLOCKED` | VERIFIED |
+| Bundle & Code Splitting | `frontend/vite.config.ts` manualChunks + `React.lazy` | Initial entry JS reduced from `727.35 kB` -> **`26.24 kB`** (chart vendor `443.76 kB` lazy) | VERIFIED |
+| Startup & Backup Portability | `.env.example`, `start_app.ps1`, `pg_dump` drill | React/Streamlit launcher + verified Postgres dump/restore drill | VERIFIED |
+| CI/CD Pipeline | `.github/workflows/ci.yml` | Pending final push & GitHub Actions run | IN_PROGRESS |
