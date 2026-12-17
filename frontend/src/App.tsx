@@ -254,7 +254,14 @@ function Workspace({
               forecast={ws.forecast}
               histMetrics={ws.histMetrics}
               loadingForecast={ws.loadingForecast}
-              onGenerateForecast={() => void ws.runForecast({})}
+              forecastMsg={ws.forecastMsg}
+              onGenerateForecast={() =>
+                void ws.runForecast(
+                  ws.readings.length > 0 && ws.readings.every((r) => r.provenance_class === "historical_data")
+                    ? { mode: "historical" }
+                    : {}
+                )
+              }
               onOpenBuildings={() => navigate("buildings")}
               onOpenOptimization={() => navigate("optimization")}
             />

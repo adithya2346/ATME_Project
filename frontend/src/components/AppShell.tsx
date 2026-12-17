@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ChevronRight, Compass, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { Building2, ChevronRight, Compass, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import type { AuthSession, V1Building } from "../lib/api";
 import { NAV_GROUPS, type PageKey } from "../lib/navigation";
 import { Backdrop, LogoMark, StatusBadge } from "./EnergixBrand";
@@ -98,7 +98,7 @@ export function AppShell({
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-hairline bg-card/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-hairline bg-background/80 backdrop-blur-xl">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -106,7 +106,7 @@ export function AppShell({
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
               aria-expanded={mobileOpen}
-              className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-hairline bg-surface text-foreground"
+              className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full glass-pill text-foreground"
             >
               <Menu className="size-4" aria-hidden="true" />
             </button>
@@ -115,7 +115,7 @@ export function AppShell({
               onClick={() => setCollapsed((v) => !v)}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!collapsed}
-              className="hidden lg:inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-hairline bg-surface text-muted-foreground hover:text-foreground"
+              className="hidden lg:inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full glass-pill text-muted-foreground hover:text-foreground"
             >
               {collapsed ? (
                 <PanelLeftOpen className="size-4" aria-hidden="true" />
@@ -126,7 +126,9 @@ export function AppShell({
             <LogoMark className="size-6 shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-sm font-semibold tracking-tight">
-                <span>ENERGIX AI</span>
+                <span>
+                  ENERGIX <span className="text-glow">AI</span>
+                </span>
                 {activeGroup && activeItem && (
                   <span className="hidden md:inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
                     <ChevronRight className="size-3" aria-hidden="true" />
@@ -150,24 +152,27 @@ export function AppShell({
 
           <div className="flex flex-wrap items-center gap-2">
             {buildings.length > 0 && (
-              <select
-                aria-label="Active facility"
-                value={selectedBid}
-                onChange={(e) => onSelectBuilding(e.target.value)}
-                className="min-h-[34px] max-w-[210px] rounded-lg border border-hairline bg-background px-2.5 py-1 text-xs text-foreground"
-              >
-                {buildings.map((b) => (
-                  <option key={b.building_id} value={b.building_id}>
-                    {b.display_name} ({b.building_category})
-                  </option>
-                ))}
-              </select>
+              <div className="glass-pill flex min-h-[36px] items-center gap-2 rounded-full pl-3 pr-2.5 transition-colors hover:border-glow/40">
+                <Building2 className="size-3.5 shrink-0 text-glow" aria-hidden="true" />
+                <select
+                  aria-label="Active facility"
+                  value={selectedBid}
+                  onChange={(e) => onSelectBuilding(e.target.value)}
+                  className="max-w-[190px] bg-transparent py-1 text-xs text-foreground outline-none"
+                >
+                  {buildings.map((b) => (
+                    <option key={b.building_id} value={b.building_id} className="bg-card text-foreground">
+                      {b.display_name} ({b.building_category})
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
             <button
               type="button"
               aria-pressed={showOnboarding}
               onClick={onToggleOnboarding}
-              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-hairline px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+              className="glass-pill min-h-[36px] inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-glow/40 hover:text-foreground"
             >
               <Compass className="size-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Guide</span>
@@ -177,7 +182,7 @@ export function AppShell({
               type="button"
               onClick={onLogout}
               aria-label="Sign out"
-              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-hairline px-2.5 py-1 text-xs hover:border-destructive/40"
+              className="glass-pill min-h-[36px] inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors hover:border-destructive/40"
             >
               <LogOut className="size-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Sign Out</span>
