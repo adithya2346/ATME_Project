@@ -152,7 +152,7 @@ class AuthContext(BaseModel):
 def require_auth(
     authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> AuthContext:
     """Authenticate caller via JWT Bearer token, PostgreSQL org-scoped API key, or server API key."""
     if authorization and authorization.strip().lower().startswith("bearer "):
@@ -303,14 +303,14 @@ class TariffUpdateRequest(BaseModel):
 # Auth & Organizations
 # ------------------------------------------------------------------
 @v1_router.get("/health/db")
-def v1_health_db(session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_health_db(session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
     count_b = session.scalar(select(func.count()).select_from(Building)) or 0
     count_r = session.scalar(select(func.count()).select_from(EnergyReading)) or 0
     return {"database": "postgresql", "status": "ok", "buildings": int(count_b), "readings": int(count_r)}
 
 
 @v1_router.post("/auth/register")
-def v1_register(body: RegisterUserRequest, request: Request, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_register(body: RegisterUserRequest, request: Request, session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
     _enforce_auth_rate_limit(request)
     email_norm = body.email.strip().lower()
     if session.scalar(select(User).where(User.email == email_norm)) is not None:
@@ -350,7 +350,7 @@ def v1_register(body: RegisterUserRequest, request: Request, session: Session = 
 
 
 @v1_router.post("/auth/login")
-def v1_login(body: LoginRequest, request: Request, session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_login(body: LoginRequest, request: Request, session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
     _enforce_auth_rate_limit(request)
     email_norm = body.email.strip().lower()
     user = session.scalar(select(User).where(User.email == email_norm, User.is_active.is_(True)))
@@ -376,7 +376,7 @@ def v1_me(ctx: AuthContext = Depends(require_auth)) -> AuthContext:
 def v1_logout(
     authorization: str | None = Header(default=None),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     if authorization and authorization.strip().lower().startswith("bearer "):
         token = authorization.strip()[7:].strip()
@@ -394,7 +394,7 @@ def v1_logout(
 def v1_create_api_key(
     name: str = Body(..., embed=True),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     if ctx.role not in {"owner", "admin"}:
         raise HTTPException(status_code=403, detail="Only organization owners/admins can create API keys.")
@@ -422,7 +422,7 @@ def v1_create_api_key(
 @v1_router.get("/buildings")
 def v1_list_buildings(
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     blds = session.scalars(
         select(Building).where(Building.organization_id == ctx.org_id).order_by(Building.building_id)
@@ -458,7 +458,7 @@ def v1_list_buildings(
 def v1_register_building(
     body: CreateBuildingRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     try:
         bid = sanitize_identifier(body.building_id, "building_id")
@@ -503,7 +503,7 @@ def v1_register_building(
 def v1_get_building(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     readings = session.scalars(
@@ -530,7 +530,7 @@ def v1_get_building(
 def v1_classify_building(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     if not CLASSIFIER_PATH.exists():
@@ -555,7 +555,7 @@ def v1_classify_building(
 def v1_register_meter(
     body: CreateMeterRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, body.building_id, ctx)
     mid = sanitize_identifier(body.meter_id, "meter_id")
@@ -596,7 +596,7 @@ def v1_probe_meter_gateway(
 def v1_list_meters(
     building_id: str | None = None,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     stmt = select(Meter).where(Meter.organization_id == ctx.org_id)
     if building_id:
@@ -625,7 +625,7 @@ def v1_list_meters(
 def v1_ingest_readings(
     body: V1IngestRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, body.building_id, ctx)
     norm_rows: list[dict[str, Any]] = []
@@ -685,7 +685,7 @@ async def v1_ingest_csv(
     building_id: str = Query(...),
     is_test_data: bool = Query(False),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     raw_bytes = await request.body()
@@ -740,7 +740,7 @@ def v1_get_readings(
     limit: int = Query(168, ge=1, le=2000),
     mode: Literal["live", "historical", "replay"] | None = Query(None),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     stmt = select(EnergyReading).where(
@@ -808,14 +808,14 @@ def _consumption_report(session: Session, bld: Building, mode: str,
 @v1_router.get("/consumption/{building_id}")
 def v1_consumption(building_id: str, start: datetime | None = None, end: datetime | None = None,
                    mode: Literal["live", "historical", "replay"] = "live",
-                   ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+                   ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
     return _consumption_report(session, _get_org_building(session, building_id, ctx), mode, start, end)
 
 
 @v1_router.get("/consumption/{building_id}/export.csv")
 def v1_consumption_csv(building_id: str, start: datetime | None = None, end: datetime | None = None,
                        mode: Literal["live", "historical", "replay"] = "live",
-                       ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> Response:
+                       ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session, scope="function")) -> Response:
     report = _consumption_report(session, _get_org_building(session, building_id, ctx), mode, start, end)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
@@ -829,7 +829,7 @@ def v1_consumption_csv(building_id: str, start: datetime | None = None, end: dat
 def v1_generate_forecast(
     body: V1ForecastRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, body.building_id, ctx)
     origin_dt = None
@@ -1017,7 +1017,7 @@ def v1_generate_forecast(
 def v1_latest_forecast(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     run = session.scalar(
@@ -1054,7 +1054,7 @@ def v1_latest_forecast(
 def v1_personalization_status(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     rows = session.scalars(
@@ -1112,7 +1112,7 @@ def v1_train_personalized(
     building_id: str,
     background_tasks: BackgroundTasks,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     rows = session.scalars(
@@ -1158,7 +1158,7 @@ def v1_train_personalized(
 def v1_rollback_personalized(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     res = rollback_personalized_model(bld.building_id)
@@ -1181,7 +1181,7 @@ def v1_rollback_personalized(
 def v1_industrial_analytics(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     rows = session.scalars(
@@ -1214,7 +1214,7 @@ def v1_building_anomalies(
     building_id: str,
     mode: Literal["live", "historical", "replay"] | None = Query(None),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     stmt = select(EnergyReading).where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
@@ -1270,7 +1270,7 @@ def v1_update_anomaly_status(
     anomaly_id: int,
     body: AnomalyUpdateRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     ev = session.get(AnomalyEvent, anomaly_id)
@@ -1355,7 +1355,7 @@ def v1_building_recommendations(
     building_id: str,
     mode: Literal["live", "historical", "replay"] | None = Query(None),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     return _compute_recommendations_for_building(session, bld, ctx, mode)
@@ -1366,7 +1366,7 @@ def v1_update_recommendation_status(
     building_id: str,
     body: RecommendationStatusRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     rk = sanitize_identifier(body.rule_key, "rule_key")[:64]
@@ -1405,7 +1405,7 @@ def v1_building_report(
     start: datetime | None = None,
     end: datetime | None = None,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     cons = _consumption_report(session, bld, mode, start, end)
@@ -1424,7 +1424,7 @@ def v1_export_building_report(
     start: datetime | None = None,
     end: datetime | None = None,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> Response:
     bld = _get_org_building(session, building_id, ctx)
     cons = _consumption_report(session, bld, mode, start, end)
@@ -1456,7 +1456,7 @@ def v1_export_building_report(
 
 
 @v1_router.get("/tariffs")
-def v1_get_tariffs(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_get_tariffs(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
     rows = session.scalars(select(TariffSetting).where(TariffSetting.organization_id == ctx.org_id)).all()
     return {
         "tariffs": [
@@ -1480,7 +1480,7 @@ def v1_get_tariffs(ctx: AuthContext = Depends(require_auth), session: Session = 
 def v1_upsert_tariff(
     body: TariffUpdateRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     if body.building_id:
         _get_org_building(session, body.building_id, ctx)
@@ -1519,7 +1519,7 @@ def v1_upsert_tariff(
 # Datasets, Model Registry & Promotion, Jobs
 # ------------------------------------------------------------------
 @v1_router.get("/datasets")
-def v1_list_datasets(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_list_datasets(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
     rows = session.scalars(select(DatasetRecord).order_by(DatasetRecord.dataset_id)).all()
     return {
         "datasets": [
@@ -1558,7 +1558,7 @@ def v1_historical_catalog(ctx: AuthContext = Depends(require_auth)) -> dict[str,
 def v1_historical_import(
     body: HistoricalImportRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     for bound in (body.start_utc, body.end_utc):
         if bound is not None and bound.tzinfo is None:
@@ -1588,7 +1588,7 @@ def v1_historical_import(
 
 
 @v1_router.get("/models")
-def v1_list_models(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+def v1_list_models(ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
     rows = session.scalars(select(ModelRegistryEntry).order_by(ModelRegistryEntry.model_id)).all()
     return {
         "models": [
@@ -1629,7 +1629,7 @@ def v1_models_comparison(ctx: AuthContext = Depends(require_auth)) -> dict[str, 
 def v1_promote_model(
     model_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     if ctx.role not in {"owner", "admin"}:
         raise HTTPException(status_code=403, detail="Only owners/admins can promote model versions.")
@@ -1655,7 +1655,7 @@ def v1_promote_model(
 def v1_list_jobs(
     limit: int = Query(25, ge=1, le=100),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     org_buildings = {
         b.building_id
@@ -1684,7 +1684,7 @@ def v1_list_jobs(
 def v1_get_job(
     job_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     job = session.get(BackgroundJob, job_id)
     if job is None:

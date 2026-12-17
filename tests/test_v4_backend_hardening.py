@@ -155,3 +155,28 @@ def test_stale_job_recovery_and_auth_rate_limit(monkeypatch) -> None:
     blocked = client.post("/api/v1/auth/login", json={"email": "nobody@energix.test", "password": "wrong"})
     assert blocked.status_code == 429
     _AUTH_BUCKETS.clear()
+
+
+def test_pg_session_dependencies_commit_before_response() -> None:
+    """Verify every FastAPI route using get_pg_session exits/commits with scope='function' before sending HTTP 200."""
+    from api.location_routes import location_router
+    from api.nilm_routes import nilm_router
+    from api.v1_routes import v1_router
+
+    def _walk(dependant):
+        deps = []
+        for d in getattr(dependant, "dependencies", []) or []:
+            deps.append(d)
+            deps.extend(_walk(d))
+        return deps
+
+    checked = 0
+    for route in (*v1_router.routes, *nilm_router.routes, *location_router.routes):
+        dependant = getattr(route, "dependant", None)
+        if not dependant:
+            continue
+        for dep in _walk(dependant):
+            if dep.call is get_pg_session:
+                assert dep.scope == "function", f"Route {getattr(route, 'path', '?')} missing scope='function'"
+                checked += 1
+    assert checked >= 45

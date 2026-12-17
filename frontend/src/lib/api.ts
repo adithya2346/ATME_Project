@@ -5,9 +5,11 @@ import type { ReverseGeocodeResult } from "../types/locationWeather";
  * Zero mock fallbacks: every endpoint surfaces explicit HTTP or connectivity errors.
  */
 
+const RAW_API_BASE = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL?.trim();
 export const API_BASE_URL =
-  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL?.replace(/\/+$/, "") ||
-  "http://127.0.0.1:8000";
+  RAW_API_BASE === "/"
+    ? ""
+    : RAW_API_BASE?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
 
 export class ApiError extends Error {
   status: number;
@@ -150,7 +152,9 @@ async function request<T>(
   try {
     res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
   } catch (err) {
-    throw new ApiError(0, `Backend unreachable at ${API_BASE_URL} (${(err as Error).message}).`);
+    const displayOrigin =
+      API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "same-origin");
+    throw new ApiError(0, `Backend unreachable at ${displayOrigin} (${(err as Error).message}).`);
   }
   const text = await res.text();
   let parsed: unknown = null;
