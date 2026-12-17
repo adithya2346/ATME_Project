@@ -49,8 +49,12 @@ def test_forecast_excludes_future_observations_and_other_modes(context):
     add_reading(session, building, 0, 2)
     add_reading(session, building, 1, 1000)
     add_reading(session, building, 0, 9000, mode="live")
-    result = v1_generate_forecast(V1ForecastRequest(building_id=building.building_id,
-        mode="historical", origin_utc="2025-01-01T00:00:00Z"), ctx, session)
+    result = v1_generate_forecast(
+        V1ForecastRequest(building_id=building.building_id, mode="historical", origin_utc="2025-01-01T00:00:00Z"),
+        Request({"type": "http", "method": "POST", "headers": []}),
+        ctx,
+        session,
+    )
     assert len(result["points"]) == 24
     assert all(point["predicted_kwh"] == 2 for point in result["points"])
 

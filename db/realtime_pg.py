@@ -116,6 +116,7 @@ class PostgresRealtimeStore:
     def _bld_to_dict(rec: Building) -> dict[str, Any]:
         return {
             "building_id": rec.building_id,
+            "organization_id": rec.organization_id,
             "display_name": rec.display_name,
             "timezone": rec.timezone,
             "model_building_code": rec.model_building_code,

@@ -7,13 +7,13 @@ import json
 from typing import Any
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 import pandas as pd
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from api.v1_routes import AuthContext, _get_org_building, get_pg_session, require_auth
+from api.v1_routes import AuthContext, _get_org_building, enforce_endpoint_rate_limit, get_pg_session, require_auth, require_scope
 from db.models import (
     Appliance,
     ApplianceEvent,
@@ -140,6 +140,7 @@ def register_appliance(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     _seed_nilm_catalog_and_models(session)
     bld = _get_org_building(session, req.building_id, ctx)
     try:
@@ -236,6 +237,7 @@ def update_appliance(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     rec = _get_org_appliance(session, appliance_id, ctx)
     if req.name is not None:
         rec.name = req.name.strip()
@@ -259,6 +261,7 @@ def delete_appliance(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     rec = _get_org_appliance(session, appliance_id, ctx)
     session.delete(rec)
     session.flush()
@@ -361,10 +364,19 @@ def get_nilm_eligibility(
 
 @nilm_router.post("/nilm/inference", status_code=status.HTTP_201_CREATED)
 def run_nilm_inference_endpoint(
+    request: Request,
     req: RunNilmInferenceRequest,
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "forecast")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="forecast",
+        env_var="ENERGIX_FORECAST_RATE_LIMIT_PER_MIN",
+        default_limit=60,
+        label="forecast requests",
+    )
     _seed_nilm_catalog_and_models(session)
     bld = _get_org_building(session, req.building_id, ctx)
     meter = session.scalar(select(Meter).where(Meter.building_id == bld.building_id))
@@ -722,6 +734,7 @@ def import_local_refit_house(
     filename: str | None = Query(default=None),
     ctx: AuthContext = Depends(require_auth),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     """Validate and inspect a user-supplied authentic REFIT CSV placed in data/external/refit/."""
     csv_name = filename or f"CLEAN_{house_id}.csv"
     target_path = (REFIT_LOCAL_DIR / csv_name).resolve()

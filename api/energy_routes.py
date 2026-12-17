@@ -13,9 +13,9 @@ from typing import Any, Literal
 
 import anyio
 import pandas as pd
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 
-from api.v1_routes import AuthContext, require_auth
+from api.v1_routes import AuthContext, enforce_endpoint_rate_limit, require_auth, require_scope
 from nilm.datasets import UCI_HOUSEHOLD_1MIN_CSV_GZ
 from universal.energy_pipeline import (
     MAX_ANALYZE_CSV_BYTES,
@@ -138,6 +138,7 @@ def _run_background_job(job_id: str, raw_bytes: bytes, filename: str, user_detai
 
 @energy_router.post("/analyze")
 async def analyze_energy_consumption(
+    request: Request,
     file: UploadFile = File(...),
     full_name: str = Form(...),
     email: str = Form(...),
@@ -151,6 +152,14 @@ async def analyze_energy_consumption(
     ctx: AuthContext = Depends(require_auth),
 ) -> dict[str, Any]:
     """Validate user inputs + CSV and execute XGBoost -> NILM -> Recommendations sequentially without blocking the event loop."""
+    require_scope(ctx, "analyze")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="analyze",
+        env_var="ENERGIX_ANALYZE_RATE_LIMIT_PER_MIN",
+        default_limit=20,
+        label="analysis requests",
+    )
     user_details = _validate_user_form(
         full_name=full_name,
         email=email,

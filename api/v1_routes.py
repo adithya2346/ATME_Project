@@ -85,21 +85,50 @@ _UNIVERSAL_FORECASTER = UniversalForecaster()
 _AUTH_RATE_LOCK = threading.Lock()
 _AUTH_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
+VALID_API_KEY_SCOPES: frozenset[str] = frozenset(
+    {"read", "ingest", "forecast", "train", "probe", "analyze", "admin"}
+)
+ROLE_SCOPES: dict[str, frozenset[str]] = {
+    "owner": VALID_API_KEY_SCOPES,
+    "admin": VALID_API_KEY_SCOPES,
+    "operator": frozenset({"read", "ingest", "forecast", "train", "probe", "analyze"}),
+    "member": frozenset({"read", "ingest", "forecast", "train", "probe", "analyze"}),
+    "viewer": frozenset({"read"}),
+}
 
-def _enforce_auth_rate_limit(request: Request) -> None:
-    limit = max(5, int(os.getenv("ENERGIX_AUTH_RATE_LIMIT_PER_MIN", "120")))
+
+def enforce_endpoint_rate_limit(
+    request: Request,
+    *,
+    bucket: str,
+    env_var: str,
+    default_limit: int,
+    label: str = "requests",
+) -> None:
+    limit = max(1, int(os.getenv(env_var, str(default_limit))))
     client_ip = request.client.host if request.client else "unknown"
+    key = f"{bucket}:{client_ip}"
     now = time.monotonic()
     with _AUTH_RATE_LOCK:
-        dq = _AUTH_BUCKETS[client_ip]
+        dq = _AUTH_BUCKETS[key]
         while dq and now - dq[0] > 60.0:
             dq.popleft()
         if len(dq) >= limit:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Rate limit exceeded ({limit} auth requests/minute). Please retry shortly.",
+                detail=f"Rate limit exceeded ({limit} {label}/minute). Please retry shortly.",
             )
         dq.append(now)
+
+
+def _enforce_auth_rate_limit(request: Request) -> None:
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="auth",
+        env_var="ENERGIX_AUTH_RATE_LIMIT_PER_MIN",
+        default_limit=120,
+        label="auth requests",
+    )
 
 
 def get_pg_session() -> Iterator[Session]:
@@ -206,8 +235,23 @@ class AuthContext(BaseModel):
     org_id: str
     role: str
     credential_type: str  # jwt | cookie_jwt | org_api_key | server_api_key
+    scopes: list[str] | None = None
     email: str | None = None
     full_name: str | None = None
+
+
+def require_scope(ctx: AuthContext, scope: str) -> None:
+    """Enforce centralized role and API-key scope matrix (fail closed)."""
+    if ctx.credential_type == "org_api_key":
+        allowed = set(ctx.scopes or [])
+    else:
+        role_allowed = ROLE_SCOPES.get(ctx.role.lower(), ROLE_SCOPES["viewer"])
+        allowed = role_allowed & set(ctx.scopes) if ctx.scopes is not None else role_allowed
+    if scope not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Forbidden: '{scope}' permission required (role={ctx.role}).",
+        )
 
 
 def _decode_and_check_jwt(token: str, session: Session) -> dict[str, Any]:
@@ -238,11 +282,13 @@ def require_auth(
     if authorization and authorization.strip().lower().startswith("bearer "):
         token = authorization.strip()[7:].strip()
         claims = _decode_and_check_jwt(token, session)
+        role = str(claims.get("role", "viewer")).lower()
         return AuthContext(
             actor_id=str(claims["sub"]),
             org_id=str(claims["org_id"]),
-            role=str(claims.get("role", "member")),
+            role=role,
             credential_type="jwt",
+            scopes=sorted(ROLE_SCOPES.get(role, ROLE_SCOPES["viewer"])),
             email=str(claims["email"]) if claims.get("email") else None,
         )
 
@@ -253,19 +299,26 @@ def require_auth(
             select(ApiKeyRecord).where(ApiKeyRecord.key_hash == k_hash, ApiKeyRecord.is_active.is_(True))
         )
         if key_rec is not None:
+            parsed_scopes = sorted(
+                s.strip().lower()
+                for s in (key_rec.scopes or "").split(",")
+                if s.strip().lower() in VALID_API_KEY_SCOPES
+            )
             return AuthContext(
                 actor_id=key_rec.id,
                 org_id=key_rec.organization_id,
                 role="operator",
                 credential_type="org_api_key",
+                scopes=parsed_scopes,
             )
         rt_cfg = load_config()
-        if rt_cfg.api_key and raw_k == rt_cfg.api_key:
+        if rt_cfg.api_key and hmac.compare_digest(raw_k, rt_cfg.api_key):
             return AuthContext(
                 actor_id="server_admin_key",
                 org_id="org_default",
                 role="admin",
                 credential_type="server_api_key",
+                scopes=sorted(VALID_API_KEY_SCOPES),
             )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid X-API-Key.")
 
@@ -280,11 +333,13 @@ def require_auth(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="CSRF verification failed: missing or invalid X-CSRF-Token.",
                 )
+        role = str(claims.get("role", "viewer")).lower()
         return AuthContext(
             actor_id=str(claims["sub"]),
             org_id=str(claims["org_id"]),
-            role=str(claims.get("role", "member")),
+            role=role,
             credential_type="cookie_jwt",
+            scopes=sorted(ROLE_SCOPES.get(role, ROLE_SCOPES["viewer"])),
             email=str(claims["email"]) if claims.get("email") else None,
         )
 
@@ -545,12 +600,17 @@ def v1_logout(
 
 @v1_router.post("/auth/api-keys")
 def v1_create_api_key(
-    name: str = Body(..., embed=True),
+    name: str = Body(...),
+    scopes: list[str] | str = Body(default=["read", "ingest", "forecast"]),
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
-    if ctx.role not in {"owner", "admin"}:
-        raise HTTPException(status_code=403, detail="Only organization owners/admins can create API keys.")
+    require_scope(ctx, "admin")
+    raw_list = scopes.split(",") if isinstance(scopes, str) else list(scopes)
+    cleaned_scopes = sorted({s.strip().lower() for s in raw_list if s.strip()})
+    invalid = [s for s in cleaned_scopes if s not in VALID_API_KEY_SCOPES]
+    if invalid or not cleaned_scopes:
+        raise HTTPException(status_code=400, detail=f"Invalid API key scopes: {invalid or 'empty'}.")
     raw_secret = f"exai_{secrets.token_urlsafe(24)}"
     rec = ApiKeyRecord(
         id=f"key_{uuid.uuid4().hex[:12]}",
@@ -558,12 +618,14 @@ def v1_create_api_key(
         name=name.strip()[:64],
         key_prefix=raw_secret[:10],
         key_hash=hash_api_key(raw_secret),
+        scopes=",".join(cleaned_scopes),
     )
     session.add(rec)
     return {
         "id": rec.id,
         "name": rec.name,
         "key_prefix": rec.key_prefix,
+        "scopes": cleaned_scopes,
         "api_key": raw_secret,
         "warning": "Store this key securely now; it cannot be displayed again.",
     }
@@ -613,6 +675,7 @@ def v1_register_building(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     try:
         bid = sanitize_identifier(body.building_id, "building_id")
     except ValueError as exc:
@@ -685,6 +748,7 @@ def v1_classify_building(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "forecast")
     bld = _get_org_building(session, building_id, ctx)
     if not CLASSIFIER_PATH.exists():
         raise HTTPException(status_code=503, detail="Building classifier artifact missing.")
@@ -710,6 +774,7 @@ def v1_register_meter(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, body.building_id, ctx)
     mid = sanitize_identifier(body.meter_id, "meter_id")
     if session.get(Meter, mid) is not None:
@@ -735,9 +800,18 @@ class GatewayProbeRequest(BaseModel):
 
 @v1_router.post("/meters/gateway-probe")
 def v1_probe_meter_gateway(
+    request: Request,
     body: GatewayProbeRequest,
     ctx: AuthContext = Depends(require_auth),
 ) -> dict[str, Any]:
+    require_scope(ctx, "probe")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="probe",
+        env_var="ENERGIX_PROBE_RATE_LIMIT_PER_MIN",
+        default_limit=30,
+        label="probe requests",
+    )
     try:
         res = probe_gateway(protocol=body.protocol, endpoint=body.endpoint, timeout_s=body.timeout_s)
         return res.to_dict()
@@ -780,6 +854,7 @@ def v1_ingest_readings(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, body.building_id, ctx)
     norm_rows: list[dict[str, Any]] = []
     for idx, item in enumerate(body.readings):
@@ -840,6 +915,7 @@ async def v1_ingest_csv(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, building_id, ctx)
     raw_bytes = await request.body()
     if len(raw_bytes) > 5_242_880:
@@ -981,9 +1057,18 @@ def v1_consumption_csv(building_id: str, start: datetime | None = None, end: dat
 @v1_router.post("/forecast/generate")
 def v1_generate_forecast(
     body: V1ForecastRequest,
+    request: Request,
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "forecast")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="forecast",
+        env_var="ENERGIX_FORECAST_RATE_LIMIT_PER_MIN",
+        default_limit=60,
+        label="forecast requests",
+    )
     bld = _get_org_building(session, body.building_id, ctx)
     origin_dt = None
     if body.origin_utc:
@@ -1263,10 +1348,19 @@ def _run_personalization_job(job_id: str, building_id: str, category: str, floor
 @v1_router.post("/personalization/{building_id}/train")
 def v1_train_personalized(
     building_id: str,
+    request: Request,
     background_tasks: BackgroundTasks,
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "train")
+    enforce_endpoint_rate_limit(
+        request,
+        bucket="train",
+        env_var="ENERGIX_TRAIN_RATE_LIMIT_PER_MIN",
+        default_limit=15,
+        label="training requests",
+    )
     bld = _get_org_building(session, building_id, ctx)
     rows = session.scalars(
         select(EnergyReading)
@@ -1314,6 +1408,7 @@ def v1_rollback_personalized(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "train")
     bld = _get_org_building(session, building_id, ctx)
     res = rollback_personalized_model(bld.building_id)
     if res.get("rolled_back") and res.get("strategy") == "universal_global_model":
@@ -1426,6 +1521,7 @@ def v1_update_anomaly_status(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, building_id, ctx)
     ev = session.get(AnomalyEvent, anomaly_id)
     if ev is None or ev.building_id != bld.building_id:
@@ -1522,6 +1618,7 @@ def v1_update_recommendation_status(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     bld = _get_org_building(session, building_id, ctx)
     rk = sanitize_identifier(body.rule_key, "rule_key")[:64]
     existing = session.scalar(
@@ -1636,6 +1733,7 @@ def v1_upsert_tariff(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     if body.building_id:
         _get_org_building(session, body.building_id, ctx)
         tid = f"tariff_{body.building_id}"
@@ -1714,6 +1812,7 @@ def v1_historical_import(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
+    require_scope(ctx, "ingest")
     for bound in (body.start_utc, body.end_utc):
         if bound is not None and bound.tzinfo is None:
             raise HTTPException(status_code=400, detail="Date bounds require a timezone offset.")
@@ -1785,8 +1884,7 @@ def v1_promote_model(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
-    if ctx.role not in {"owner", "admin"}:
-        raise HTTPException(status_code=403, detail="Only owners/admins can promote model versions.")
+    require_scope(ctx, "admin")
     existing = session.get(ModelRegistryEntry, model_id)
     if existing is None:
         raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found in registry.")
