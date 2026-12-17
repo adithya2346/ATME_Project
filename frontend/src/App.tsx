@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -31,6 +31,7 @@ import OnboardingWizard from "./components/OnboardingWizard";
 import { LocationWeatherProvider } from "./context/LocationWeatherContext";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
+const EnergyIntelligencePage = lazy(() => import("./pages/EnergyIntelligencePage"));
 const ConsumptionPage = lazy(() => import("./pages/ConsumptionPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const ForecastPage = lazy(() => import("./pages/ForecastPage"));
@@ -43,6 +44,7 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 export type PageKey =
   | "overview"
+  | "energy-intelligence"
   | "consumption"
   | "forecasting"
   | "optimization"
@@ -67,6 +69,7 @@ const NAV_GROUPS: Array<{ group: string; items: Array<{ key: PageKey; label: str
   {
     group: "Intelligence",
     items: [
+      { key: "energy-intelligence", label: "AI Energy Intelligence", icon: <Compass className="size-3.5" /> },
       { key: "forecasting", label: "Forecasting", icon: <BarChart3 className="size-3.5" /> },
       { key: "optimization", label: "Savings", icon: <Zap className="size-3.5" /> },
       { key: "anomalies", label: "Anomalies", icon: <AlertTriangle className="size-3.5" /> },
@@ -96,6 +99,39 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
 });
 
+class RootErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
+          <div role="alert" className="glass-panel max-w-md rounded-3xl p-6 space-y-3 text-xs">
+            <h1 className="text-base font-semibold text-destructive">Workspace Rendering Error</h1>
+            <p className="text-muted-foreground">{this.state.error.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-xl bg-glow px-4 py-2 font-semibold text-black"
+            >
+              Reload Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(() => {
     try {
@@ -106,15 +142,17 @@ export default function App() {
   });
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <LocationWeatherProvider token={session?.token ?? null}>
-        <Workspace
-          key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
-          session={session}
-          setSession={setSession}
-        />
-      </LocationWeatherProvider>
-    </QueryClientProvider>
+    <RootErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <LocationWeatherProvider token={session?.token ?? null}>
+          <Workspace
+            key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
+            session={session}
+            setSession={setSession}
+          />
+        </LocationWeatherProvider>
+      </QueryClientProvider>
+    </RootErrorBoundary>
   );
 }
 
@@ -213,9 +251,22 @@ function Workspace({
     }
   };
 
+  const buildingReqSeq = useRef(0);
+
   const refreshSelectedBuilding = async () => {
     if (!session?.token || !selectedBid) return;
+    const reqId = ++buildingReqSeq.current;
     const tok = session.token;
+    setReadings([]);
+    setForecast(null);
+    setForecastMsg(null);
+    setPersonalization(null);
+    setIndustrial(null);
+    setAnomalies([]);
+    setRecs(null);
+    setNilmEligibility(null);
+    setNilmLatest(null);
+    setAppliances([]);
     const [rRes, fcRes, pRes, iRes, aRes, recRes, nElig, nLat, nMet, appRes] = await Promise.allSettled([
       api.getReadings(tok, selectedBid, 168),
       api.latestForecast(tok, selectedBid),
@@ -228,6 +279,7 @@ function Workspace({
       api.nilmMetrics(tok),
       api.listAppliances(tok, selectedBid),
     ]);
+    if (buildingReqSeq.current !== reqId) return;
     if (rRes.status === "fulfilled") setReadings(rRes.value.readings);
     else setReadings([]);
     if (fcRes.status === "fulfilled") {
@@ -432,6 +484,13 @@ function Workspace({
               loadingForecast={loadingForecast}
               onGenerateForecast={() => void runForecast({})}
               onOpenBuildings={() => setPage("buildings")}
+            />
+          )}
+          {page === "energy-intelligence" && (
+            <EnergyIntelligencePage
+              token={session.token}
+              defaultFullName={session.user.full_name}
+              defaultEmail={session.user.email}
             />
           )}
           {page === "consumption" && <ConsumptionPage token={session.token} buildingId={selectedBid} />}

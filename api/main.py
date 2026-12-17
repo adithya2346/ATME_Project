@@ -27,6 +27,7 @@ from api.realtime_routes import (
 from api.v1_routes import v1_router
 from api.nilm_routes import nilm_router
 from api.location_routes import location_router
+from api.energy_routes import energy_router
 from realtime.scheduler import DayAheadScheduler
 from recommend import config as recommend_config
 from recommend.engine import RecommendationDataError, generate_recommendations
@@ -194,6 +195,7 @@ app.include_router(realtime_router)
 app.include_router(v1_router)
 app.include_router(nilm_router)
 app.include_router(location_router)
+app.include_router(energy_router)
 
 
 def _json_safe(value: Any) -> Any:

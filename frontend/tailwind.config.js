@@ -14,6 +14,7 @@ export default {
         brand: "var(--brand)",
         glow: "var(--glow)",
         signal: "var(--signal)",
+        amber: "var(--signal)",
         hairline: "var(--hairline)",
         foreground: "var(--foreground)",
         card: "var(--card)",

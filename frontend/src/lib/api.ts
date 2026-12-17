@@ -1,4 +1,5 @@
 import type { ReverseGeocodeResult } from "../types/locationWeather";
+import type { EnergyAnalysisJobResponse, EnergyUserDetailsForm } from "../types/energyAnalysis";
 
 /**
  * Typed FastAPI client for ENERGIX AI.
@@ -481,4 +482,41 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }, token),
+  analyzeEnergy: (token: string, details: EnergyUserDetailsForm, file: File, asyncMode = true) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("full_name", details.fullName);
+    fd.append("email", details.email);
+    fd.append("building_type", details.buildingType);
+    fd.append("occupants", String(details.occupants));
+    fd.append("area_sqft", String(details.areaSqft));
+    fd.append("location", details.location);
+    fd.append("tariff_inr_per_kwh", String(details.tariffInrPerKwh));
+    fd.append("monthly_budget_inr", String(details.monthlyBudgetInr));
+    return request<EnergyAnalysisJobResponse>(
+      `/api/v1/energy/analyze?async_mode=${asyncMode ? "true" : "false"}`,
+      { method: "POST", body: fd },
+      token
+    );
+  },
+  getEnergyAnalysisJob: (token: string, jobId: string) =>
+    request<EnergyAnalysisJobResponse>(`/api/v1/energy/analyze/${encodeURIComponent(jobId)}`, {}, token),
+  fetchEnergySampleCsv: async (token: string, kind: "hourly" | "residential_1min"): Promise<File> => {
+    const res = await fetch(`${API_BASE_URL}/api/v1/energy/sample-csv?kind=${encodeURIComponent(kind)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const j = (await res.json()) as { detail?: string };
+        if (j?.detail) msg = j.detail;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(res.status, msg);
+    }
+    const text = await res.text();
+    const fname = kind === "residential_1min" ? "sample_residential_1min_uci.csv" : "sample_hourly_building.csv";
+    return new File([text], fname, { type: "text/csv" });
+  },
 };
