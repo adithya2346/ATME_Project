@@ -1,11 +1,13 @@
 """FastAPI application entrypoint for ENERGIX AI (API + Recommendations)."""
 
+import hashlib
 import json
 import logging
 import math
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request, Response, status
@@ -22,10 +24,12 @@ logger = logging.getLogger(__name__)
 SAMPLE_BUILDINGS: list[str] = ["B1", "B2", "B3", "B4", "B5"]
 
 FORECAST_CSV_PATH: Path = Path("data/forecast.csv")
+CLEAN_CSV_PATH: Path = Path("data/clean.csv")
 REQUIRED_FORECAST_COLUMNS = {"timestamp", "building_id", "actual_kwh", "predicted_kwh"}
 METRICS_JSON_PATH: Path = Path("data/metrics.json")
 SOURCE_JSON_PATH: Path = Path("data/source.json")
 REQUIRED_METRICS_FIELDS = ("mape", "baseline_mape")
+_T = TypeVar("_T")
 
 # Clearly labelled internal sample forecast data used when data/forecast.csv is absent.
 # Includes historical records (with actual_kwh) and future records (actual_kwh = None).
@@ -190,15 +194,121 @@ def read_root() -> RootStatusResponse:
     )
 
 
+def _require_verified_source(
+    source_path: Path,
+    artifacts: dict[str, Path] | None = None,
+) -> dict[str, Any] | None:
+    """Validate source.json status, metrics_verified flag, and artifact SHA-256 digests."""
+    if not source_path.exists():
+        return None
+    try:
+        payload = json.loads(source_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Invalid source metadata '{source_path}': {exc}",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Source metadata '{source_path}' must be a JSON object.",
+        )
+
+    training_status = str(payload.get("training_status", "")).strip()
+    metrics_verified = payload.get("metrics_verified") is True
+    if training_status != "completed" or not metrics_verified:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Model outputs are not verified for serving "
+                f"(training_status={training_status or 'unknown'}, metrics_verified={metrics_verified})."
+            ),
+        )
+
+    checksums = payload.get("output_sha256")
+    if artifacts and isinstance(checksums, dict):
+        for name, artifact_path in artifacts.items():
+            expected_sha = checksums.get(name)
+            if not expected_sha:
+                continue
+            if not artifact_path.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Verified artifact '{artifact_path}' is missing.",
+                )
+            actual_sha = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+            if actual_sha != expected_sha:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Checksum mismatch for '{artifact_path.name}'; data may be corrupted or out of sync.",
+                )
+    return payload
+
+
+def _read_with_consistent_run_id(
+    source_path: Path,
+    artifacts: dict[str, Path],
+    reader: Callable[[], _T],
+) -> tuple[dict[str, Any] | None, _T]:
+    """Read artifacts while verifying source.json status, checksums, and stable run_id."""
+    for _ in range(2):
+        before = _require_verified_source(source_path, artifacts)
+        data = reader()
+        if before is None or not before.get("run_id"):
+            return before, data
+        after = _require_verified_source(source_path, None)
+        if after is not None and after.get("run_id") == before.get("run_id"):
+            return before, data
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Pipeline outputs changed concurrently during read; please retry.",
+    )
+
+
 @app.get(
     "/buildings",
     response_model=BuildingsResponse,
     summary="List available buildings",
     tags=["Buildings"],
-    responses={404: {"model": ErrorResponse, "description": "No buildings found"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "No buildings found"},
+        500: {"model": ErrorResponse, "description": "Corrupted source or CSV data"},
+        503: {"model": ErrorResponse, "description": "Model outputs unverified or updating"},
+    },
 )
 def get_buildings() -> BuildingsResponse:
-    """Return the list of available building IDs (currently sample data)."""
+    """Return dynamic building IDs from Member 1 outputs, or sample data when absent."""
+    if SOURCE_JSON_PATH.exists():
+        def _read_source_buildings() -> list[str]:
+            payload = json.loads(SOURCE_JSON_PATH.read_text(encoding="utf-8"))
+            ids = payload.get("building_ids")
+            if not isinstance(ids, list) or not all(isinstance(b, str) and b.strip() for b in ids):
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="source.json 'building_ids' must be a non-empty list of strings.",
+                )
+            return [b.strip() for b in ids]
+
+        source, buildings = _read_with_consistent_run_id(SOURCE_JSON_PATH, {}, _read_source_buildings)
+        if not buildings:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No buildings available.")
+        mode = str((source or {}).get("mode", "real")).strip() or "real"
+        return BuildingsResponse(buildings=buildings, data_source=mode)
+
+    for csv_path in (FORECAST_CSV_PATH, CLEAN_CSV_PATH):
+        if csv_path.exists():
+            try:
+                df = pd.read_csv(csv_path, usecols=["building_id"])
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Failed to read buildings from '{csv_path}': {exc}",
+                ) from exc
+            buildings = sorted(df["building_id"].dropna().astype(str).str.strip().unique().tolist())
+            if not buildings:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No buildings available.")
+            return BuildingsResponse(buildings=buildings, data_source="csv")
+
     if not SAMPLE_BUILDINGS:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -258,13 +368,13 @@ def _parse_forecast_rows(df: pd.DataFrame, building_id: str) -> list[ForecastPoi
             detail="Forecast CSV contains non-numeric 'predicted_kwh' values.",
         ) from exc
 
-    if predicted_series.isna().any():
+    if predicted_series.isna().any() or not predicted_series.map(math.isfinite).all():
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Forecast CSV contains missing 'predicted_kwh' values.",
+            detail="Forecast CSV contains missing or non-finite 'predicted_kwh' values.",
         )
 
-    # Validate actual_kwh: allow nulls (future records), reject non-numeric strings.
+    # Validate actual_kwh: allow nulls (future records), reject non-numeric or non-finite strings.
     actual_raw = filtered["actual_kwh"]
     try:
         actual_series = pd.to_numeric(actual_raw, errors="raise")
@@ -273,6 +383,13 @@ def _parse_forecast_rows(df: pd.DataFrame, building_id: str) -> list[ForecastPoi
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Forecast CSV contains non-numeric 'actual_kwh' values.",
         ) from exc
+
+    non_null_actuals = actual_series.dropna()
+    if not non_null_actuals.empty and not non_null_actuals.map(math.isfinite).all():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Forecast CSV contains non-finite 'actual_kwh' values.",
+        )
 
     points: list[ForecastPoint] = []
     for ts, actual_val, pred_val in zip(
@@ -321,8 +438,18 @@ def get_forecast(
         )
 
     if FORECAST_CSV_PATH.exists():
-        df = _load_forecast_dataframe(FORECAST_CSV_PATH)
-        return _parse_forecast_rows(df, normalized_id)
+        _, points = _read_with_consistent_run_id(
+            SOURCE_JSON_PATH,
+            {"forecast.csv": FORECAST_CSV_PATH},
+            lambda: _parse_forecast_rows(_load_forecast_dataframe(FORECAST_CSV_PATH), normalized_id),
+        )
+        return points
+
+    if SOURCE_JSON_PATH.exists():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Forecast CSV '{FORECAST_CSV_PATH}' is missing while source metadata exists.",
+        )
 
     sample_rows = SAMPLE_FORECAST_DATA.get(normalized_id)
     if sample_rows is None:
@@ -471,6 +598,11 @@ def get_metrics(response: Response) -> MetricsResponse:
     the two-key JSON response contract.
     """
     if not METRICS_JSON_PATH.exists():
+        if SOURCE_JSON_PATH.exists():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Metrics JSON '{METRICS_JSON_PATH}' is missing while source metadata exists.",
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
@@ -479,11 +611,20 @@ def get_metrics(response: Response) -> MetricsResponse:
             ),
         )
 
-    metrics = _load_metrics_json(METRICS_JSON_PATH)
-    verification = _load_source_verification(SOURCE_JSON_PATH)
-    response.headers["X-Metrics-Verified"] = verification["metrics_verified"]
-    response.headers["X-Data-Mode"] = verification["mode"]
-    response.headers["X-Training-Status"] = verification["training_status"]
+    source, metrics = _read_with_consistent_run_id(
+        SOURCE_JSON_PATH,
+        {"metrics.json": METRICS_JSON_PATH},
+        lambda: _load_metrics_json(METRICS_JSON_PATH),
+    )
+    if source is not None:
+        response.headers["X-Metrics-Verified"] = "true" if source.get("metrics_verified") is True else "false"
+        response.headers["X-Data-Mode"] = str(source.get("mode", "unknown")).strip() or "unknown"
+        response.headers["X-Training-Status"] = str(source.get("training_status", "unknown")).strip() or "unknown"
+    else:
+        verification = _load_source_verification(SOURCE_JSON_PATH)
+        response.headers["X-Metrics-Verified"] = verification["metrics_verified"]
+        response.headers["X-Data-Mode"] = verification["mode"]
+        response.headers["X-Training-Status"] = verification["training_status"]
     return metrics
 
 
@@ -542,19 +683,42 @@ def get_recommendations(
 
     clean_path = recommend_config.CLEAN_CSV_PATH
     forecast_path = recommend_config.FORECAST_CSV_PATH
+    if clean_path == CLEAN_CSV_PATH and forecast_path == FORECAST_CSV_PATH:
+        source_path = SOURCE_JSON_PATH
+    else:
+        source_path = (
+            clean_path.parent / "source.json"
+            if (clean_path.parent / "source.json").exists()
+            else forecast_path.parent / "source.json"
+        )
 
-    try:
+    def _compute_recommendations() -> list[dict[str, Any]]:
         exists = _building_exists_in_sources(normalized_id, clean_path, forecast_path)
         if not exists:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Building '{normalized_id}' not found.",
             )
-        raw_recs = generate_recommendations(
+        return generate_recommendations(
             building_id=normalized_id,
             clean_csv_path=clean_path,
             forecast_csv_path=forecast_path,
         )
+
+    try:
+        if source_path.exists():
+            if not clean_path.exists() and not forecast_path.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Verified CSV inputs are missing while source metadata exists.",
+                )
+            _, raw_recs = _read_with_consistent_run_id(
+                source_path,
+                {"clean.csv": clean_path, "forecast.csv": forecast_path},
+                _compute_recommendations,
+            )
+        else:
+            raw_recs = _compute_recommendations()
     except HTTPException:
         raise
     except RecommendationDataError as exc:

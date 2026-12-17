@@ -6,6 +6,7 @@ This module is independent of FastAPI and reads Member 1's CSV outputs
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -142,11 +143,18 @@ def _rule_night_time_waste(
     excess_per_record = max(0.0, night_avg_kwh - target_night_kwh)
     excess_total_kwh = excess_per_record * len(night_df)
 
+    days_span = max(
+        1.0,
+        (clean_df["timestamp"].max() - clean_df["timestamp"].min()).total_seconds() / 86400.0 + (1.0 / 24.0),
+    )
+    est_daily_kwh = (excess_total_kwh * config.NIGHT_SAVING_CAPTURE_FACTOR) / days_span
+
     reason = (
         f"Average night-time consumption ({night_avg_kwh:.2f} kWh during "
         f"{config.NIGHT_HOURS_START:02d}:00-{config.NIGHT_HOURS_END:02d}:59) exceeds "
         f"{config.NIGHT_BASELINE_RATIO_THRESHOLD:.0%} of the daytime median baseline "
-        f"({baseline_kwh:.2f} kWh). Check HVAC setbacks, lighting schedules, and idle equipment."
+        f"({baseline_kwh:.2f} kWh) across {days_span:.0f} historical days "
+        f"(~{est_daily_kwh:.1f} kWh/day estimated reduction). Check HVAC setbacks, lighting schedules, and idle equipment."
     )
     return _build_recommendation(
         title="Reduce Night-Time Base Load",
@@ -161,9 +169,20 @@ def _rule_predicted_peak_demand(
     forecast_df: pd.DataFrame,
     clean_df: pd.DataFrame,
     tariff: float,
+    forecast_origin: pd.Timestamp | None = None,
 ) -> dict[str, Any] | None:
-    """Rule 2: Identify high predicted demand periods and recommend load shifting."""
+    """Rule 2: Identify high predicted demand periods in the future forecast horizon."""
     if forecast_df.empty:
+        return None
+
+    if forecast_origin is not None:
+        future_df = forecast_df[forecast_df["timestamp"] > forecast_origin]
+    elif "actual_kwh" in forecast_df.columns:
+        future_df = forecast_df[forecast_df["actual_kwh"].isna()]
+    else:
+        future_df = forecast_df
+
+    if future_df.empty:
         return None
 
     if not clean_df.empty and float(clean_df["kwh"].median()) > 0.0:
@@ -172,7 +191,7 @@ def _rule_predicted_peak_demand(
     else:
         peak_threshold = config.DEFAULT_PEAK_KWH_THRESHOLD
 
-    peak_rows = forecast_df[forecast_df["predicted_kwh"] > peak_threshold]
+    peak_rows = future_df[future_df["predicted_kwh"] > peak_threshold]
     if peak_rows.empty:
         return None
 
@@ -233,12 +252,18 @@ def _rule_weekend_waste(
     )
     excess_total_kwh = excess_per_record * weekend_day_count
 
+    days_span = max(
+        1.0,
+        (clean_df["timestamp"].max() - clean_df["timestamp"].min()).total_seconds() / 86400.0 + (1.0 / 24.0),
+    )
+    est_daily_kwh = (excess_total_kwh * config.WEEKEND_SAVING_CAPTURE_FACTOR) / days_span
     ratio_pct = (weekend_avg / weekday_avg) * 100.0
     reason = (
         f"Weekend average consumption ({weekend_avg:.2f} kWh) is {ratio_pct:.1f}% of "
         f"weekday average ({weekday_avg:.2f} kWh), exceeding the "
-        f"{config.WEEKEND_TO_WEEKDAY_RATIO_THRESHOLD:.0%} threshold despite reduced weekend "
-        "operating hours. Review weekend HVAC and plug-load schedules."
+        f"{config.WEEKEND_TO_WEEKDAY_RATIO_THRESHOLD:.0%} threshold across {days_span:.0f} historical days "
+        f"(~{est_daily_kwh:.1f} kWh/day estimated reduction) despite reduced weekend operating hours. "
+        "Review weekend HVAC and plug-load schedules."
     )
     return _build_recommendation(
         title="Curb Elevated Weekend Energy Consumption",
@@ -300,11 +325,35 @@ def _rule_unusual_spikes(
     )
 
 
+def _resolve_forecast_origin(
+    clean_path: Path,
+    forecast_path: Path,
+    forecast_origin: pd.Timestamp | None,
+) -> pd.Timestamp | None:
+    """Resolve forecast_origin from sibling source.json if not explicitly supplied."""
+    if forecast_origin is not None:
+        return forecast_origin
+    for candidate_dir in (forecast_path.parent, clean_path.parent):
+        source_path = candidate_dir / "source.json"
+        if source_path.exists():
+            try:
+                payload = json.loads(source_path.read_text(encoding="utf-8"))
+                raw_origin = payload.get("forecast_origin") if isinstance(payload, dict) else None
+                if raw_origin:
+                    ts = pd.to_datetime(raw_origin, errors="coerce")
+                    if pd.notna(ts):
+                        return pd.Timestamp(ts)
+            except (OSError, json.JSONDecodeError):
+                pass
+    return None
+
+
 def generate_recommendations(
     building_id: str,
     clean_csv_path: Path | None = None,
     forecast_csv_path: Path | None = None,
     tariff_inr_per_kwh: float = config.ELECTRICITY_TARIFF_INR_PER_KWH,
+    forecast_origin: pd.Timestamp | None = None,
 ) -> list[dict[str, Any]]:
     """Generate explainable energy-saving recommendations for a building.
 
@@ -333,7 +382,8 @@ def generate_recommendations(
     clean_all = _load_csv_validated(
         clean_path,
         REQUIRED_CLEAN_COLUMNS,
-        numeric_columns=("kwh", "temp_c"),
+        numeric_columns=(),
+        nullable_numeric_columns=("kwh", "temp_c"),
     )
     forecast_all = _load_csv_validated(
         forecast_path,
@@ -343,7 +393,7 @@ def generate_recommendations(
     )
 
     clean_bld = (
-        clean_all[clean_all["building_id"] == normalized_id].copy()
+        clean_all[(clean_all["building_id"] == normalized_id) & clean_all["kwh"].notna()].copy()
         if clean_all is not None and not clean_all.empty
         else pd.DataFrame(columns=list(REQUIRED_CLEAN_COLUMNS))
     )
@@ -356,9 +406,10 @@ def generate_recommendations(
     if clean_bld.empty and forecast_bld.empty:
         return []
 
+    resolved_origin = _resolve_forecast_origin(clean_path, forecast_path, forecast_origin)
     candidates: list[dict[str, Any] | None] = [
         _rule_night_time_waste(clean_bld, tariff_inr_per_kwh),
-        _rule_predicted_peak_demand(forecast_bld, clean_bld, tariff_inr_per_kwh),
+        _rule_predicted_peak_demand(forecast_bld, clean_bld, tariff_inr_per_kwh, resolved_origin),
         _rule_weekend_waste(clean_bld, tariff_inr_per_kwh),
         _rule_unusual_spikes(clean_bld, tariff_inr_per_kwh),
     ]

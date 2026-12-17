@@ -51,13 +51,16 @@ def test_existing_endpoints_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         "status": "running",
     }
 
-    # GET /buildings
+    # GET /buildings (sample fallback when Member 1 files are absent)
+    monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", tmp_path / "missing_source.json")
+    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
+    monkeypatch.setattr(api_main, "CLEAN_CSV_PATH", tmp_path / "missing_clean.csv")
     r_bld = client.get("/buildings")
     assert r_bld.status_code == 200
     assert r_bld.json()["buildings"] == ["B1", "B2", "B3", "B4", "B5"]
+    assert r_bld.json()["data_source"] == "sample"
 
-    # GET /forecast (missing CSV falls back to sample)
-    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
+    # GET /forecast (missing CSV falls back to sample when source.json is absent)
     r_fc = client.get("/forecast?building_id=B1")
     assert r_fc.status_code == 200
     assert len(r_fc.json()) > 0
