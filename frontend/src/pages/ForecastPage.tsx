@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Sparkles } from "lucide-react";
 import { ForecastResponse, ReadingPoint, V1Building, api } from "../lib/api";
+import { isAbortError } from "../lib/apiCore";
 import { ChartPoint, RechartsEnergyChart } from "../components/RechartsEnergyChart";
 
 export interface ForecastPageProps {
@@ -27,8 +28,28 @@ export default function ForecastPage({
   const [mode, setMode] = useState<"live" | "historical" | "replay">("live");
   const [modelFamily, setModelFamily] = useState<"auto" | "lightgbm" | "xgboost">("auto");
   const [busy, setBusy] = useState(false);
+  const [pollingJob, setPollingJob] = useState(false);
   const [jobState, setJobState] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollCancelledRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pollCancelledRef.current = true;
+      pollAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    pollCancelledRef.current = true;
+    pollAbortRef.current?.abort();
+    setPollingJob(false);
+  }, [selectedBuilding?.building_id]);
 
   const chartData: ChartPoint[] = useMemo(() => {
     const histPts: ChartPoint[] = readings.slice(-48).map((r) => ({
@@ -48,9 +69,22 @@ export default function ForecastPage({
   const elig = (personalization?.eligibility as Record<string, unknown> | null) ?? null;
   const candidates = (reg?.candidate_metrics as Record<string, Record<string, unknown>> | undefined) ?? null;
 
+  const stopPolling = () => {
+    pollCancelledRef.current = true;
+    pollAbortRef.current?.abort();
+    setPollingJob(false);
+    setBusy(false);
+    setJobState("Stopped client polling view; backend training may continue on the server.");
+  };
+
   const triggerPersonalization = async () => {
     if (!selectedBuilding) return;
+    pollAbortRef.current?.abort();
+    const ac = new AbortController();
+    pollAbortRef.current = ac;
+    pollCancelledRef.current = false;
     setBusy(true);
+    setPollingJob(true);
     setErr(null);
     setJobState("Queuing chronological holdout training (LightGBM vs Blend vs Ridge calibration)…");
     try {
@@ -58,18 +92,26 @@ export default function ForecastPage({
       const jobId = res.job_id;
       for (let i = 0; i < 25; i++) {
         await new Promise((r) => setTimeout(r, 1200));
-        const j = await api.getJob(token, jobId);
+        if (!mountedRef.current || pollCancelledRef.current || ac.signal.aborted) return;
+        const j = await api.getJob(token, jobId, ac.signal);
+        if (!mountedRef.current || pollCancelledRef.current || ac.signal.aborted) return;
         const st = String(j.status || "running");
         setJobState(`Job ${jobId}: ${st}`);
         if (st === "completed" || st === "failed" || st === "interrupted") {
           break;
         }
       }
-      await onRefreshBuilding();
+      if (mountedRef.current && !pollCancelledRef.current) {
+        await onRefreshBuilding();
+      }
     } catch (e) {
+      if (!mountedRef.current || isAbortError(e)) return;
       setErr((e as Error).message);
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setPollingJob(false);
+        setBusy(false);
+      }
     }
   };
 
@@ -187,6 +229,15 @@ export default function ForecastPage({
             >
               <RotateCcw className="size-3.5" /> Rollback
             </button>
+            {pollingJob && (
+              <button
+                type="button"
+                onClick={stopPolling}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline px-3 py-2 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Stop Waiting (Server Continues)
+              </button>
+            )}
           </div>
         </div>
 

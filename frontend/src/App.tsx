@@ -1,18 +1,11 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Compass, LogOut, ShieldAlert } from "lucide-react";
-import {
-  AnomalyItem,
-  AuthSession,
-  ForecastResponse,
-  ReadingPoint,
-  RecommendationResponse,
-  V1Building,
-  api,
-} from "./lib/api";
+import { Compass, Loader2, LogOut, RefreshCw, ShieldAlert } from "lucide-react";
+import { type AuthSession, api } from "./lib/api";
 import { ALL_NAV, type PageKey } from "./lib/navigation";
 import { pushRoute, readCurrentRoute } from "./lib/router";
 import { scrubLegacySessionStorage, sessionFromMe } from "./lib/session";
+import { useWorkspaceData } from "./hooks/useWorkspaceData";
 import { AuthScreen } from "./components/AuthScreen";
 import { Backdrop, LogoMark, StatusBadge } from "./components/EnergixBrand";
 import OnboardingWizard from "./components/OnboardingWizard";
@@ -92,31 +85,42 @@ function Workspace({
   const [selectedBid, setSelectedBid] = useState(initialRoute.buildingId ?? "");
   const [energyJobId, setEnergyJobId] = useState<string | null>(initialRoute.jobId);
   const [invalidRouteNotice, setInvalidRouteNotice] = useState<string | null>(initialRoute.invalidPath);
-
   const [showOnboarding, setShowOnboarding] = useState(true);
-  const [dbStatus, setDbStatus] = useState("checking");
-  const [globalError, setGlobalError] = useState<string | null>(null);
-  const [buildings, setBuildings] = useState<V1Building[]>([]);
 
-  const [readings, setReadings] = useState<ReadingPoint[]>([]);
-  const [forecast, setForecast] = useState<ForecastResponse | null>(null);
-  const [forecastMsg, setForecastMsg] = useState<string | null>(null);
-  const [loadingForecast, setLoadingForecast] = useState(false);
-  const [personalization, setPersonalization] = useState<Record<string, unknown> | null>(null);
-  const [industrial, setIndustrial] = useState<Record<string, unknown> | null>(null);
-  const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
-  const [recs, setRecs] = useState<RecommendationResponse | null>(null);
-  const [meters, setMeters] = useState<Array<Record<string, unknown>>>([]);
-  const [datasets, setDatasets] = useState<Array<Record<string, unknown>>>([]);
-  const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
-  const [tariffs, setTariffs] = useState<Array<Record<string, unknown>>>([]);
-  const [histMetrics, setHistMetrics] = useState<{ mape: number; baseline_mape: number } | null>(null);
-  const [nilmEligibility, setNilmEligibility] = useState<Record<string, unknown> | null>(null);
-  const [nilmLatest, setNilmLatest] = useState<Record<string, unknown> | null>(null);
-  const [nilmMetrics, setNilmMetrics] = useState<Record<string, unknown> | null>(null);
-  const [appliances, setAppliances] = useState<Array<Record<string, unknown>>>([]);
+  const handleLogout = useCallback(async () => {
+    if (session?.token) {
+      await api.logout(session.token).catch(() => {});
+    }
+    scrubLegacySessionStorage();
+    queryClient.clear();
+    setSession(null);
+    pushRoute("overview", { replace: true });
+  }, [session?.token, setSession]);
 
-  const selectedBuilding = buildings.find((b) => b.building_id === selectedBid);
+  const handleSessionExpired = useCallback(() => {
+    scrubLegacySessionStorage();
+    queryClient.clear();
+    setSession(null);
+  }, [setSession]);
+
+  const handleSelectDefaultBuilding = useCallback(
+    (nextBid: string) => {
+      setSelectedBid(nextBid);
+      if (!invalidRouteNotice) {
+        pushRoute(page, { buildingId: nextBid, jobId: energyJobId, replace: true });
+      }
+    },
+    [page, energyJobId, invalidRouteNotice]
+  );
+
+  const ws = useWorkspaceData({
+    token: session?.token ?? null,
+    selectedBid,
+    onSelectDefaultBuilding: handleSelectDefaultBuilding,
+    onSessionExpired: handleSessionExpired,
+  });
+
+  const selectedBuilding = ws.buildings.find((b) => b.building_id === selectedBid);
 
   const navigate = useCallback(
     (nextPage: PageKey, opts: { buildingId?: string; jobId?: string | null; replace?: boolean } = {}) => {
@@ -146,137 +150,6 @@ function Workspace({
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const handleLogout = async () => {
-    if (session?.token) {
-      await api.logout(session.token).catch(() => {});
-    }
-    scrubLegacySessionStorage();
-    queryClient.clear();
-    setSession(null);
-    setBuildings([]);
-    pushRoute("overview", { replace: true });
-  };
-
-  useEffect(() => {
-    api
-      .dbHealth()
-      .then((h) => {
-        setDbStatus(`${h.database}: ${h.status} (${h.buildings} buildings, ${h.readings} readings)`);
-        setGlobalError(null);
-      })
-      .catch((e) => {
-        setDbStatus("disconnected");
-        setGlobalError((e as Error).message);
-      });
-    api.historicalMetrics().then(setHistMetrics).catch(() => setHistMetrics(null));
-  }, []);
-
-  const refreshOrgLists = async () => {
-    if (!session?.token) return;
-    const tok = session.token;
-    try {
-      const [bRes, mRes, dRes, modRes, tRes] = await Promise.all([
-        api.listBuildings(tok),
-        api.listMeters(tok),
-        api.getDatasets(tok),
-        api.getModels(tok),
-        api.getTariffs(tok),
-      ]);
-      setBuildings(bRes.buildings);
-      setMeters(mRes.meters);
-      setDatasets(dRes.datasets);
-      setModels(modRes.models);
-      setTariffs(tRes.tariffs);
-      if (bRes.buildings.length > 0 && !bRes.buildings.some((b) => b.building_id === selectedBid)) {
-        const nextBid = bRes.buildings[0].building_id;
-        setSelectedBid(nextBid);
-        if (!invalidRouteNotice) {
-          pushRoute(page, { buildingId: nextBid, jobId: energyJobId, replace: true });
-        }
-      }
-      setGlobalError(null);
-    } catch (e) {
-      const err = e as { status?: number; message: string };
-      if (err.status === 401) {
-        void handleLogout();
-      } else {
-        setGlobalError(err.message);
-      }
-    }
-  };
-
-  const buildingReqSeq = useRef(0);
-
-  const refreshSelectedBuilding = async () => {
-    if (!session?.token || !selectedBid) return;
-    const reqId = ++buildingReqSeq.current;
-    const tok = session.token;
-    setReadings([]);
-    setForecast(null);
-    setForecastMsg(null);
-    setPersonalization(null);
-    setIndustrial(null);
-    setAnomalies([]);
-    setRecs(null);
-    setNilmEligibility(null);
-    setNilmLatest(null);
-    setAppliances([]);
-    const [rRes, fcRes, pRes, iRes, aRes, recRes, nElig, nLat, nMet, appRes] = await Promise.allSettled([
-      api.getReadings(tok, selectedBid, 168),
-      api.latestForecast(tok, selectedBid),
-      api.personalizationStatus(tok, selectedBid),
-      api.industrialAnalytics(tok, selectedBid),
-      api.getAnomalies(tok, selectedBid),
-      api.getRecommendations(tok, selectedBid),
-      api.nilmEligibility(tok, selectedBid),
-      api.nilmLatest(tok, selectedBid),
-      api.nilmMetrics(tok),
-      api.listAppliances(tok, selectedBid),
-    ]);
-    if (buildingReqSeq.current !== reqId) return;
-    if (rRes.status === "fulfilled") setReadings(rRes.value.readings);
-    else setReadings([]);
-    if (fcRes.status === "fulfilled") {
-      setForecast(fcRes.value);
-      setForecastMsg(null);
-    } else {
-      setForecast(null);
-      setForecastMsg(fcRes.reason?.message || "No forecast generated yet.");
-    }
-    setPersonalization(pRes.status === "fulfilled" ? pRes.value : null);
-    setIndustrial(iRes.status === "fulfilled" ? iRes.value : null);
-    setAnomalies(aRes.status === "fulfilled" ? aRes.value.anomalies : []);
-    setRecs(recRes.status === "fulfilled" ? recRes.value : null);
-    setNilmEligibility(nElig.status === "fulfilled" ? nElig.value : null);
-    setNilmLatest(nLat.status === "fulfilled" ? nLat.value : null);
-    setNilmMetrics(nMet.status === "fulfilled" ? nMet.value : null);
-    setAppliances(appRes.status === "fulfilled" ? appRes.value.appliances : []);
-  };
-
-  useEffect(() => {
-    if (session?.token) void refreshOrgLists();
-  }, [session?.token]);
-
-  useEffect(() => {
-    if (session?.token && selectedBid) void refreshSelectedBuilding();
-  }, [session?.token, selectedBid]);
-
-  const runForecast = async (
-    options: { mode?: "live" | "historical" | "replay"; model_family?: "auto" | "lightgbm" | "xgboost" } = {}
-  ) => {
-    if (!session?.token || !selectedBid) return;
-    setLoadingForecast(true);
-    setForecastMsg(null);
-    try {
-      const res = await api.generateForecast(session.token, selectedBid, options);
-      setForecast(res);
-    } catch (e) {
-      setForecastMsg((e as Error).message);
-    } finally {
-      setLoadingForecast(false);
-    }
-  };
-
   if (!session) {
     if (!sessionChecked) {
       return (
@@ -288,7 +161,7 @@ function Workspace({
         </div>
       );
     }
-    return <AuthScreen dbStatus={dbStatus} globalError={globalError} onAuthenticated={setSession} />;
+    return <AuthScreen dbStatus={ws.dbStatus} globalError={ws.globalError} onAuthenticated={setSession} />;
   }
 
   return (
@@ -307,7 +180,7 @@ function Workspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {buildings.length > 0 && (
+            {ws.buildings.length > 0 && (
               <select
                 aria-label="Active facility"
                 value={selectedBid}
@@ -318,7 +191,7 @@ function Workspace({
                 }}
                 className="rounded-xl border border-hairline bg-card px-3 py-1.5 text-xs"
               >
-                {buildings.map((b) => (
+                {ws.buildings.map((b) => (
                   <option key={b.building_id} value={b.building_id}>
                     {b.display_name} ({b.building_category})
                   </option>
@@ -333,8 +206,8 @@ function Workspace({
               <Compass className="size-3.5" aria-hidden="true" /> Guide
             </button>
             <StatusBadge
-              tone={dbStatus.startsWith("postgresql: ok") ? "glow" : "signal"}
-              label={dbStatus.startsWith("postgresql: ok") ? "PostgreSQL" : "Offline"}
+              tone={ws.dbStatus.startsWith("postgresql: ok") ? "glow" : "signal"}
+              label={ws.dbStatus.startsWith("postgresql: ok") ? "PostgreSQL" : "Offline"}
             />
             <button
               type="button"
@@ -366,11 +239,40 @@ function Workspace({
         </nav>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
-        {globalError && (
-          <div role="alert" className="flex items-center gap-2 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-3 text-xs text-amber">
-            <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
-            <span>{globalError}</span>
+      <main id="main-content" className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+        {ws.globalError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-3 text-xs text-amber">
+            <span className="flex items-center gap-2">
+              <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+              <span>{ws.globalError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void ws.retryAll()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-background px-3 py-1.5 text-foreground hover:border-glow/40"
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" /> Retry Connection
+            </button>
+          </div>
+        )}
+
+        {ws.partialWarnings.length > 0 && !ws.globalError && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-card/70 px-4 py-2.5 text-xs text-muted-foreground">
+            <span>Partial workspace sync: {ws.partialWarnings.join(" · ")}</span>
+            <button
+              type="button"
+              onClick={() => void ws.refreshOrgLists()}
+              className="rounded-lg border border-hairline px-2.5 py-1 text-foreground hover:border-glow/40"
+            >
+              Retry Sync
+            </button>
+          </div>
+        )}
+
+        {ws.loadingBuilding && (
+          <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-2xl border border-hairline bg-card/60 px-4 py-2.5 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin text-glow" aria-hidden="true" />
+            <span>Loading telemetry, forecasts &amp; appliance state for {selectedBuilding?.display_name || selectedBid}…</span>
           </div>
         )}
 
@@ -389,9 +291,9 @@ function Workspace({
 
         {showOnboarding && (
           <OnboardingWizard
-            hasBuildings={buildings.length > 0}
+            hasBuildings={ws.buildings.length > 0}
             historyHours={selectedBuilding?.history_hours ?? 0}
-            hasForecast={Boolean(forecast?.points?.length)}
+            hasForecast={Boolean(ws.forecast?.points?.length)}
             onNavigate={(tab) => navigate(tab as PageKey)}
             onDismiss={() => setShowOnboarding(false)}
           />
@@ -401,11 +303,11 @@ function Workspace({
           {page === "overview" && (
             <OverviewPage
               selectedBuilding={selectedBuilding}
-              readings={readings}
-              forecast={forecast}
-              histMetrics={histMetrics}
-              loadingForecast={loadingForecast}
-              onGenerateForecast={() => void runForecast({})}
+              readings={ws.readings}
+              forecast={ws.forecast}
+              histMetrics={ws.histMetrics}
+              loadingForecast={ws.loadingForecast}
+              onGenerateForecast={() => void ws.runForecast({})}
               onOpenBuildings={() => navigate("buildings")}
             />
           )}
@@ -427,25 +329,25 @@ function Workspace({
             <ForecastPage
               token={session.token}
               selectedBuilding={selectedBuilding}
-              readings={readings}
-              forecast={forecast}
-              forecastMsg={forecastMsg}
-              personalization={personalization}
-              onRefreshBuilding={refreshSelectedBuilding}
-              onGenerateForecast={runForecast}
+              readings={ws.readings}
+              forecast={ws.forecast}
+              forecastMsg={ws.forecastMsg}
+              personalization={ws.personalization}
+              onRefreshBuilding={ws.refreshSelectedBuilding}
+              onGenerateForecast={ws.runForecast}
             />
           )}
           {page === "buildings" && (
             <BuildingsAndMetersPage
               token={session.token}
-              buildings={buildings}
+              buildings={ws.buildings}
               selectedBuilding={selectedBuilding}
-              meters={meters}
+              meters={ws.meters}
               onSelectBuilding={(bid) => {
                 setSelectedBid(bid);
                 pushRoute(page, { buildingId: bid, jobId: energyJobId });
               }}
-              onRefreshAll={refreshOrgLists}
+              onRefreshAll={ws.refreshOrgLists}
             />
           )}
           {page === "replay" && <LiveReplayPage />}
@@ -454,30 +356,30 @@ function Workspace({
               token={session.token}
               section={page}
               selectedBuilding={selectedBuilding}
-              anomalies={anomalies}
-              recs={recs}
-              industrial={industrial}
-              onRefreshBuilding={refreshSelectedBuilding}
+              anomalies={ws.anomalies}
+              recs={ws.recs}
+              industrial={ws.industrial}
+              onRefreshBuilding={ws.refreshSelectedBuilding}
             />
           )}
           {page === "appliances" && (
             <AppliancesPage
               token={session.token}
               selectedBuilding={selectedBuilding}
-              nilmEligibility={nilmEligibility}
-              nilmLatest={nilmLatest}
-              nilmMetrics={nilmMetrics}
-              appliances={appliances}
-              onRefreshBuilding={refreshSelectedBuilding}
+              nilmEligibility={ws.nilmEligibility}
+              nilmLatest={ws.nilmLatest}
+              nilmMetrics={ws.nilmMetrics}
+              appliances={ws.appliances}
+              onRefreshBuilding={ws.refreshSelectedBuilding}
             />
           )}
           {page === "models" && (
             <ModelsPage
               token={session.token}
               userRole={session.user.role}
-              models={models}
-              datasets={datasets}
-              onRefreshAll={refreshOrgLists}
+              models={ws.models}
+              datasets={ws.datasets}
+              onRefreshAll={ws.refreshOrgLists}
             />
           )}
           {page === "settings" && (
@@ -485,8 +387,8 @@ function Workspace({
               token={session.token}
               user={session.user}
               selectedBuilding={selectedBuilding}
-              tariffs={tariffs}
-              onRefreshAll={refreshOrgLists}
+              tariffs={ws.tariffs}
+              onRefreshAll={ws.refreshOrgLists}
             />
           )}
         </Suspense>

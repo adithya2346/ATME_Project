@@ -24,3 +24,8 @@
 ## Stage 2 — URL Routing, Component Decomposition & Dual-UI Docs (`F-02`, `F-13`, `F-14`)
 - `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`9 files, 27 passed in 18.26s`, adding `Router.test.ts`), `npm run build` (`4.83s`).
 - Refactored `EnergyIntelligencePage.tsx` (`878->221` LOC), `LocationWeatherCard.tsx` (`545->225` LOC), `App.tsx` (`565->496` LOC), `api.ts` (`522->427` LOC), `LocationWeatherContext.tsx` (`495->405` LOC).
+
+## Stage 3 — Network Resilience, Abort Guards & Safe Retries (`F-11`, `F-15`)
+- `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`10 files, 30 passed in 22.22s`, adding `NetworkResilience.test.tsx`), `npm run build` (`5.04s`).
+- `.\model\.venv\Scripts\python.exe -m pytest tests/test_core_journey_e2e.py -q`: `1 passed in 8.09s`.
+- Verified: `useWorkspaceData` uses `Promise.allSettled` (preventing secondary endpoint failures from hiding buildings), aborts stale `getReadings`/building fetches on rapid switch, handles `401` expiry safely, retries only idempotent `GET` on `502/503/504`/network error, and fixes double-fetch on initial building selection (`selectedBidRef`).

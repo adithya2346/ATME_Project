@@ -38,6 +38,28 @@ export class ApiError extends Error {
   }
 }
 
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export interface AuthSession {
   token: string;
   user: {
@@ -174,36 +196,54 @@ export async function request<T>(
       headers["X-CSRF-Token"] = csrf;
     }
   }
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      credentials: "include",
-      headers,
-    });
-  } catch (err) {
-    if ((err as Error).name === "AbortError") {
-      throw err;
-    }
-    const displayOrigin =
-      API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "same-origin");
-    throw new ApiError(0, `Backend unreachable at ${displayOrigin} (${(err as Error).message}).`);
-  }
-  const text = await res.text();
-  let parsed: unknown = null;
-  if (text) {
+  const maxAttempts = method === "GET" ? 2 : 1;
+  let lastErr: unknown = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let res: Response;
     try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = { detail: text };
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        credentials: "include",
+        headers,
+      });
+    } catch (err) {
+      if (isAbortError(err)) {
+        throw err;
+      }
+      const displayOrigin =
+        API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "same-origin");
+      lastErr = new ApiError(0, `Backend unreachable at ${displayOrigin} (${(err as Error).message}).`);
+      if (attempt < maxAttempts) {
+        await sleepWithAbort(200, options.signal);
+        continue;
+      }
+      throw lastErr;
     }
+
+    const text = await res.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { detail: text };
+      }
+    }
+    if (!res.ok) {
+      const detail =
+        parsed && typeof parsed === "object" && "detail" in parsed
+          ? String((parsed as { detail: unknown }).detail)
+          : `HTTP ${res.status}`;
+      const apiErr = new ApiError(res.status, detail);
+      if (method === "GET" && attempt < maxAttempts && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        lastErr = apiErr;
+        await sleepWithAbort(200, options.signal);
+        continue;
+      }
+      throw apiErr;
+    }
+    return parsed as T;
   }
-  if (!res.ok) {
-    const detail =
-      parsed && typeof parsed === "object" && "detail" in parsed
-        ? String((parsed as { detail: unknown }).detail)
-        : `HTTP ${res.status}`;
-    throw new ApiError(res.status, detail);
-  }
-  return parsed as T;
+  throw lastErr instanceof Error ? lastErr : new ApiError(0, "Request failed.");
 }
