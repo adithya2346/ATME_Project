@@ -51,13 +51,14 @@ def test_existing_endpoints_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         "status": "running",
     }
 
-    # GET /buildings
+    # GET /buildings (isolated missing CSVs -> sample fallback)
+    monkeypatch.setattr(recommend_config, "CLEAN_CSV_PATH", tmp_path / "missing_clean.csv")
+    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
     r_bld = client.get("/buildings")
     assert r_bld.status_code == 200
-    assert r_bld.json()["buildings"] == ["B1", "B2", "B3", "B4", "B5"]
+    assert r_bld.json() == {"buildings": ["B1", "B2", "B3", "B4", "B5"], "data_source": "sample"}
 
     # GET /forecast (missing CSV falls back to sample)
-    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "missing_forecast.csv")
     r_fc = client.get("/forecast?building_id=B1")
     assert r_fc.status_code == 200
     assert len(r_fc.json()) > 0
@@ -75,6 +76,56 @@ def test_existing_endpoints_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     r_met = client.get("/metrics")
     assert r_met.status_code == 200
     assert r_met.json() == {"mape": 8.5, "baseline_mape": 15.2}
+
+
+def test_buildings_real_dataset_and_sample_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_csv = tmp_path / "clean.csv"
+    pd.DataFrame(
+        _normal_clean_rows("Hog_education_Casandra") + _normal_clean_rows("Hog_education_Donnie")
+    ).to_csv(clean_csv, index=False)
+    forecast_csv = tmp_path / "forecast.csv"
+    pd.DataFrame(
+        [
+            {
+                "timestamp": "2018-01-01T00:00:00",
+                "building_id": "Hog_education_Jewel",
+                "actual_kwh": None,
+                "predicted_kwh": 100.0,
+            }
+        ]
+    ).to_csv(forecast_csv, index=False)
+    source_file = tmp_path / "source.json"
+    source_file.write_text(
+        json.dumps({"metrics_verified": True, "mode": "real", "training_status": "completed"}),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(recommend_config, "CLEAN_CSV_PATH", clean_csv)
+    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", forecast_csv)
+    monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", source_file)
+
+    r_real = client.get("/buildings")
+    assert r_real.status_code == 200
+    assert r_real.json() == {
+        "buildings": [
+            "Hog_education_Casandra",
+            "Hog_education_Donnie",
+            "Hog_education_Jewel",
+        ],
+        "data_source": "real",
+    }
+
+    # Missing CSVs -> sample fallback
+    monkeypatch.setattr(recommend_config, "CLEAN_CSV_PATH", tmp_path / "absent_clean.csv")
+    monkeypatch.setattr(api_main, "FORECAST_CSV_PATH", tmp_path / "absent_forecast.csv")
+    r_sample = client.get("/buildings")
+    assert r_sample.status_code == 200
+    assert r_sample.json() == {
+        "buildings": ["B1", "B2", "B3", "B4", "B5"],
+        "data_source": "sample",
+    }
 
 
 def test_recommendations_valid_building_returns_four_key_contract(

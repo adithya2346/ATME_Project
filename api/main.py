@@ -190,15 +190,51 @@ def read_root() -> RootStatusResponse:
     )
 
 
+def _load_buildings_from_csvs(clean_path: Path, forecast_path: Path) -> list[str]:
+    """Collect sorted unique building IDs from available Member 1 CSV files."""
+    building_ids: set[str] = set()
+    for csv_path in (clean_path, forecast_path):
+        if not csv_path.exists():
+            continue
+        try:
+            df = pd.read_csv(csv_path, usecols=["building_id"])
+        except (OSError, ValueError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to read buildings from '{csv_path}': {exc}",
+            ) from exc
+        building_ids.update(
+            b for b in df["building_id"].astype(str).str.strip() if b and b.lower() != "nan"
+        )
+    return sorted(building_ids)
+
+
 @app.get(
     "/buildings",
     response_model=BuildingsResponse,
     summary="List available buildings",
     tags=["Buildings"],
-    responses={404: {"model": ErrorResponse, "description": "No buildings found"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "No buildings found"},
+        500: {"model": ErrorResponse, "description": "Failed to read building data"},
+    },
 )
 def get_buildings() -> BuildingsResponse:
-    """Return the list of available building IDs (currently sample data)."""
+    """Return available building IDs from Member 1's dataset or sample fallback."""
+    clean_path = recommend_config.CLEAN_CSV_PATH
+    forecast_path = FORECAST_CSV_PATH
+
+    if clean_path.exists() or forecast_path.exists():
+        buildings = _load_buildings_from_csvs(clean_path, forecast_path)
+        if not buildings:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No buildings found in dataset.",
+            )
+        verification = _load_source_verification(SOURCE_JSON_PATH)
+        data_mode = verification["mode"] if verification["mode"] != "unknown" else "real"
+        return BuildingsResponse(buildings=buildings, data_source=data_mode)
+
     if not SAMPLE_BUILDINGS:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
