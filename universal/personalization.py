@@ -46,7 +46,48 @@ class EligibilityStatus:
 
 def assess_building_eligibility(building_id: str, history_df: pd.DataFrame) -> EligibilityStatus:
     """Evaluate exact history coverage and assign progressive capability level 0–3."""
-    valid_n = int(pd.to_numeric(history_df.get("energy_kwh"), errors="coerce").notna().sum()) if not history_df.empty else 0
+    # These models use row-based hourly lags. Counting arbitrary meter rows as
+    # hours would enable 30-day personalization after only 12 hours of minutes.
+    valid_n = 0
+    if not history_df.empty:
+        quality_reason = None
+        resolution_unsupported = False
+        if not {"timestamp_utc", "energy_kwh"}.issubset(history_df.columns):
+            quality_reason = "Readings require timestamp_utc and energy_kwh columns."
+        elif "interval_duration_seconds" in history_df and not pd.to_numeric(history_df["interval_duration_seconds"], errors="coerce").eq(3600).all():
+            quality_reason = "Hourly models require interval_duration_seconds equal to 3600."
+            resolution_unsupported = True
+        else:
+            values = pd.to_numeric(history_df["energy_kwh"], errors="coerce")
+            timestamps = pd.to_datetime(history_df["timestamp_utc"], utc=True, errors="coerce", format="mixed")
+            if not (np.isfinite(values) & values.ge(0)).all():
+                quality_reason = "Readings must contain finite, non-negative energy values."
+            elif timestamps.isna().any():
+                quality_reason = "Some reading timestamps are invalid."
+            elif timestamps.duplicated().any():
+                quality_reason = "Duplicate timestamps must be reconciled before forecasting."
+            else:
+                intervals = timestamps.sort_values().diff().dropna()
+                if not intervals.eq(pd.Timedelta(hours=1)).all():
+                    resolution_unsupported = bool(intervals.lt(pd.Timedelta(hours=1)).any())
+                    quality_reason = (
+                        "Hourly models require hourly energy readings; aggregate finer readings before forecasting."
+                        if resolution_unsupported else
+                        "Hourly history contains missing intervals; repair coverage before forecasting."
+                    )
+                else:
+                    valid_n = len(values)
+        if quality_reason:
+            return EligibilityStatus(
+                building_id=building_id,
+                valid_history_hours=0,
+                level=0,
+                level_name="UNSUPPORTED_RESOLUTION" if resolution_unsupported else "INSUFFICIENT_DATA_QUALITY",
+                eligible_for_global=False,
+                eligible_for_personalization=False,
+                recommended_strategy="none",
+                message=quality_reason,
+            )
 
     if valid_n == 0:
         return EligibilityStatus(

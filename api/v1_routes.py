@@ -5,18 +5,20 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import secrets
 import threading
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -54,6 +56,7 @@ from realtime.security import sanitize_identifier
 from realtime.time_utils import TimestampValidationError, format_local, format_utc, parse_live_timestamp, resolve_timezone, validate_origin_and_build_targets
 from universal.anomaly import detect_anomalies
 from universal.classification import CATEGORIES, CLASSIFIER_PATH, classify_building_load
+from universal.consumption import analyze_consumption
 from universal.forecasting import UNIVERSAL_FEATURE_COLUMNS, UniversalForecaster, compute_universal_features_for_building
 from universal.industrial import compute_industrial_facility_analytics
 from universal.optimization import TariffConfig, generate_domain_recommendations
@@ -246,7 +249,7 @@ class V1IngestRequest(BaseModel):
 class V1ForecastRequest(BaseModel):
     building_id: str
     origin_utc: str | None = None
-    mode: str = Field("live")
+    mode: Literal["live", "historical", "replay"] = "live"
 
 
 class TariffUpdateRequest(BaseModel):
@@ -639,11 +642,13 @@ async def v1_ingest_csv(
             temp = float(row["temperature_c"]) if row.get("temperature_c") else None
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"CSV row {idx + 1}: {exc}") from exc
-        if val < 0.0:
-            raise HTTPException(status_code=400, detail=f"CSV row {idx + 1}: energy_kwh cannot be negative.")
+        if not math.isfinite(val) or val < 0.0:
+            raise HTTPException(status_code=400, detail=f"CSV row {idx + 1}: energy_kwh must be finite and non-negative.")
+        if temp is not None and not math.isfinite(temp):
+            raise HTTPException(status_code=400, detail=f"CSV row {idx + 1}: temperature must be finite.")
         items.append({"timestamp_utc": ts_utc, "energy_kwh": val, "temperature_c": temp, "quality_flag": "test_data" if is_test_data else "ok"})
 
-    prov_class = resolve_server_provenance_class(mode="live", explicit_test_flag=is_test_data)
+    prov_class = resolve_server_provenance_class(mode="historical", explicit_test_flag=is_test_data)
     res = ingest_readings_pg(
         session,
         building_id=bld.building_id,
@@ -693,6 +698,57 @@ def v1_get_readings(
 # ------------------------------------------------------------------
 # Forecasting, Personalization & Industrial Analytics
 # ------------------------------------------------------------------
+def _consumption_report(session: Session, bld: Building, mode: str,
+                        start: datetime | None, end: datetime | None) -> dict[str, Any]:
+    conditions = [EnergyReading.building_id == bld.building_id,
+                  EnergyReading.is_latest.is_(True), EnergyReading.mode == mode]
+    for value in (start, end):
+        if value is not None and value.tzinfo is None:
+            raise HTTPException(400, "Date filters require a timezone offset.")
+    end = end or session.scalar(select(func.max(EnergyReading.timestamp_utc)).where(*conditions))
+    end = end or datetime.now(timezone.utc)
+    start = start or end - timedelta(days=30)
+    if start > end or end - start > timedelta(days=366):
+        raise HTTPException(400, "Choose an ordered date range of at most 366 days.")
+    records = session.scalars(select(EnergyReading).where(*conditions,
+        EnergyReading.timestamp_utc >= start, EnergyReading.timestamp_utc <= end)
+        .order_by(EnergyReading.timestamp_utc).limit(10001)).all()
+    if len(records) > 10000:
+        raise HTTPException(400, "More than 10,000 intervals: choose a shorter date range.")
+    reference = session.scalars(select(EnergyReading).where(*conditions,
+        EnergyReading.timestamp_utc < start).order_by(EnergyReading.timestamp_utc.desc()).limit(720)).all()
+    def reading(row: EnergyReading) -> dict[str, Any]:
+        return {"timestamp_utc": format_utc(row.timestamp_utc), "energy_kwh": row.energy_kwh,
+                "interval_duration_seconds": row.interval_duration_seconds}
+    try:
+        report = analyze_consumption([reading(row) for row in records], [reading(row) for row in reference])
+    except ValueError as exc:
+        raise HTTPException(409, f"Reading quality prevents this report: {exc}") from exc
+    return {"building_id": bld.building_id, "mode": mode,
+            "period": {"start": format_utc(start), "end": format_utc(end)},
+            "provenance_classes": sorted({row.provenance_class for row in records}), **report}
+
+
+@v1_router.get("/consumption/{building_id}")
+def v1_consumption(building_id: str, start: datetime | None = None, end: datetime | None = None,
+                   mode: Literal["live", "historical", "replay"] = "live",
+                   ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> dict[str, Any]:
+    return _consumption_report(session, _get_org_building(session, building_id, ctx), mode, start, end)
+
+
+@v1_router.get("/consumption/{building_id}/export.csv")
+def v1_consumption_csv(building_id: str, start: datetime | None = None, end: datetime | None = None,
+                       mode: Literal["live", "historical", "replay"] = "live",
+                       ctx: AuthContext = Depends(require_auth), session: Session = Depends(get_pg_session)) -> Response:
+    report = _consumption_report(session, _get_org_building(session, building_id, ctx), mode, start, end)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["timestamp_utc", "energy_kwh"])
+    writer.writerows((row["timestamp_utc"], row["energy_kwh"]) for row in report["readings"])
+    return Response(output.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="energy-consumption.csv"'})
+
+
 @v1_router.post("/forecast/generate")
 def v1_generate_forecast(
     body: V1ForecastRequest,
@@ -700,10 +756,24 @@ def v1_generate_forecast(
     session: Session = Depends(get_pg_session),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, body.building_id, ctx)
+    origin_dt = None
+    if body.origin_utc:
+        try:
+            origin_dt = datetime.fromisoformat(body.origin_utc.replace("Z", "+00:00"))
+            if origin_dt.tzinfo is None:
+                raise ValueError("Timezone offset is required")
+            origin_dt = origin_dt.astimezone(timezone.utc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Forecast origin must be an ISO timestamp with timezone.") from exc
+    history_query = select(EnergyReading).where(
+        EnergyReading.building_id == bld.building_id,
+        EnergyReading.is_latest.is_(True),
+        EnergyReading.mode == body.mode,
+    )
+    if origin_dt is not None:
+        history_query = history_query.where(EnergyReading.timestamp_utc <= origin_dt)
     rows = session.scalars(
-        select(EnergyReading)
-        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
-        .order_by(EnergyReading.timestamp_utc.asc())
+        history_query.order_by(EnergyReading.timestamp_utc.asc())
     ).all()
     if not rows:
         raise HTTPException(status_code=409, detail="AWAITING DATA: No historical readings ingested for this building.")
@@ -715,6 +785,7 @@ def v1_generate_forecast(
                 "timestamp_utc": format_utc(r.timestamp_utc),
                 "timezone": bld.timezone,
                 "energy_kwh": r.energy_kwh,
+                "interval_duration_seconds": r.interval_duration_seconds,
                 "temperature_c": r.temperature_c,
             }
             for r in rows
@@ -725,9 +796,7 @@ def v1_generate_forecast(
         raise HTTPException(status_code=409, detail=elig.message)
 
     last_obs_utc = rows[-1].timestamp_utc.astimezone(timezone.utc)
-    if body.origin_utc:
-        origin_dt = datetime.fromisoformat(body.origin_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
-    else:
+    if origin_dt is None:
         origin_dt = last_obs_utc
     target_dts = [origin_dt + timedelta(hours=h) for h in range(1, 25)]
     target_strs = [format_utc(dt) for dt in target_dts]
@@ -739,7 +808,7 @@ def v1_generate_forecast(
     model_used = "universal_lgbm_scale_norm_v1"
     preds_df: pd.DataFrame
 
-    if len(hist_df) < 24:
+    if not elig.eligible_for_global:
         med = float(hist_df["energy_kwh"].median())
         preds_df = pd.DataFrame(
             {
@@ -799,7 +868,7 @@ def v1_generate_forecast(
     )
     next_ver = int(existing_ver or 0) + 1
     run_id = uuid.uuid4().hex
-    degraded = len(hist_df) < 192
+    degraded = not elig.eligible_for_global
     run = ForecastRun(
         run_id=run_id,
         building_id=bld.building_id,

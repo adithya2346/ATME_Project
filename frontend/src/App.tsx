@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
+import { readSession } from './lib/session';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -33,7 +34,12 @@ import {
 } from "./components/EnergixBrand";
 import { ChartPoint, RechartsEnergyChart } from "./components/RechartsEnergyChart";
 
+const ConsumptionPage = lazy(() => import('./pages/ConsumptionPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+
 type PageKey =
+  | "consumption"
+  | "reports"
   | "overview"
   | "buildings"
   | "forecasting"
@@ -47,6 +53,8 @@ type PageKey =
   | "settings";
 
 const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: React.ReactNode }> = [
+  { key: "consumption", label: "Consumption", icon: <BarChart3 className="size-3.5" /> },
+  { key: "reports", label: "Reports", icon: <Database className="size-3.5" /> },
   { key: "overview", label: "Overview", icon: <LayoutDashboard className="size-3.5" /> },
   { key: "forecasting", label: "Energy Forecast", icon: <BarChart3 className="size-3.5" /> },
   { key: "optimization", label: "Recommendations", icon: <Zap className="size-3.5" /> },
@@ -87,9 +95,17 @@ function MapeComparisonBar({
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(() => {
-    const raw = localStorage.getItem("energix_session");
-    return raw ? (JSON.parse(raw) as AuthSession) : null;
+    try { return readSession(localStorage.getItem("energix_session")); }
+    catch { return null; }
   });
+  // Unmount all organization state and pending effect callbacks on identity changes.
+  return <Workspace key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : 'signed-out'} session={session} setSession={setSession} />;
+}
+
+function Workspace({ session, setSession }: {
+  session: AuthSession | null;
+  setSession: React.Dispatch<React.SetStateAction<AuthSession | null>>;
+}) {
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -286,6 +302,7 @@ export default function App() {
             </button>
           </div>
 
+          {globalError && <p role="alert" className="mb-4 text-sm text-destructive">{globalError}</p>}
           {authError && (
             <div className="mb-4 rounded-xl border border-destructive/40 bg-destructive/15 px-3.5 py-2.5 text-xs text-destructive">
               {authError}
@@ -438,6 +455,8 @@ export default function App() {
         )}
 
         {/* PAGE 1: LOVABLE OVERVIEW HERO */}
+        {page === "consumption" && <Suspense fallback={<p role="status">Loading consumption page…</p>}><ConsumptionPage token={session.token} buildingId={selectedBid} /></Suspense>}
+        {page === "reports" && <Suspense fallback={<p role="status">Loading reports page…</p>}><ReportsPage token={session.token} buildingId={selectedBid} /></Suspense>}
         {page === "overview" && (
           <section className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">

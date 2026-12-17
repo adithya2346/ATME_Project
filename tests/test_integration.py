@@ -354,6 +354,7 @@ def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.M
     import subprocess
     import sys
     import time
+    import tempfile
 
     dashboard_dir = str((Path(__file__).resolve().parents[1] / "dashboard").resolve())
     if dashboard_dir not in sys.path:
@@ -364,10 +365,11 @@ def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.M
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
 
+    server_log = tempfile.TemporaryFile(mode="w+t", encoding="utf-8")
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", str(port)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=server_log,
+        stderr=server_log,
         text=True,
     )
     try:
@@ -381,7 +383,10 @@ def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.M
             except Exception:
                 time.sleep(0.25)
         else:
-            raise RuntimeError("Live uvicorn test server failed to start")
+            proc.terminate()
+            proc.wait(timeout=5)
+            server_log.seek(0)
+            raise RuntimeError(f"Live uvicorn test server failed to start: {server_log.read()}")
 
         monkeypatch.setattr(da, "API_BASE_URL", base_url)
         bld = da.get_buildings()
@@ -408,3 +413,5 @@ def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.M
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait(timeout=5)
+        server_log.close()

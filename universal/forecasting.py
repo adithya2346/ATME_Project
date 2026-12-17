@@ -437,6 +437,21 @@ class UniversalForecaster:
         """Forecast 24 future hours strictly from observed `history_df` prior to first target."""
         if len(history_df) < 24:
             raise ValueError(f"At least 24 hours required for baseline/lag inference, got {len(history_df)}.")
+        # Row shifts are time lags only on an uninterrupted hourly grid. Reject
+        # overlapping targets rather than allowing observations from the target
+        # window to enter normalization, lag features or the median fallback.
+        timestamps = pd.to_datetime(history_df["timestamp_utc"], utc=True, errors="coerce", format="mixed")
+        targets = pd.to_datetime(target_timestamps_utc, utc=True, errors="coerce", format="mixed")
+        if timestamps.isna().any() or timestamps.duplicated().any() or not timestamps.sort_values().diff().dropna().eq(pd.Timedelta(hours=1)).all():
+            raise ValueError("Forecast history must have unique, contiguous hourly timestamps.")
+        if not 1 <= len(targets) <= 24 or targets.isna().any():
+            raise ValueError("Target window must contain 1 to 24 valid hourly timestamps.")
+        expected = pd.date_range(timestamps.max() + pd.Timedelta(hours=1), periods=len(targets), freq="h")
+        if not targets.equals(expected):
+            raise ValueError("Targets must be consecutive hours immediately after observed history.")
+        history_df = history_df.copy()
+        history_df["timestamp_utc"] = timestamps.dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        target_timestamps_utc = targets.strftime("%Y-%m-%dT%H:%M:%SZ").tolist()
         hist = history_df.sort_values("timestamp_utc").copy()
         hist["timezone"] = timezone_name
         hist["building_id"] = hist.get("building_id", "target_building")
