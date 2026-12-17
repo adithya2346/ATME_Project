@@ -1,47 +1,53 @@
-# ENERGIX AI 3.0 — Universal Energy Forecasting and Appliance Intelligence Platform
+# ENERGIX AI 4.0 — Universal Energy Forecasting, Intelligence & Appliance Platform
 
-Full-stack multi-domain electricity forecasting, anomaly detection, optimization, PostgreSQL persistence, and Non-Intrusive Load Monitoring (NILM) platform built upon the preserved ENERGIX AI baseline.
+Full-stack multi-domain electricity forecasting, guided real-data onboarding, anomaly investigation workflows, tariff-aware optimization, multi-format reporting, PostgreSQL persistence, and Non-Intrusive Load Monitoring (NILM) platform built upon the preserved ENERGIX AI baseline.
 
 - **Preserved Historical Benchmark (2016–2017 Hog BDG2 Education):** LightGBM MAPE **9.673%** vs Weekly Seasonal Baseline **11.887%** (`18.63%` relative error reduction on Dec 2–31, 2017 holdout; NOT measured energy savings).
-- **Part A Universal Multi-Domain Stack (`universal/`):** Supports Residential, Commercial, Education, and Industrial buildings across `1,271,429` canonical hourly rows (`72` verified cohort facilities + `1,180`-building site-disjoint classifier). Zero-shot Unseen WAPE **10.641%** (MASE **0.6957**) vs Weekly Baseline **15.296%**. Dedicated Industrial model reduces MAE by **4.0%** vs Global and **34.9%** vs Baseline on industrial test data.
-- **Part B 1-Minute NILM (`nilm/`):** Causal CPU PyTorch `CausalSeq2PointCNN` trained chronologically on **2,075,259** 1-minute observations (`uci_household_power_nilm`, CC BY 4.0): Test Macro MAE **70.755 W** vs Empirical Baseline **103.414 W**, **0** energy conservation violations across `298,642` test points, explicit `unallocated_residual`, `is_measured = false` provenance, and hard `422 INSUFFICIENT_RESOLUTION` / `DOMAIN_INCOMPATIBLE` safeguards. UK-DALE, MIT REDD, and REFIT were inaccessible without credentials/mirrors and are marked `BLOCKED`.
-- **PostgreSQL + FastAPI + React/Vite UI:** Dockerized PostgreSQL 16 + Alembic migrations (`0001_initial_part_a`, `0002_part_b_nilm`), multi-tenant JWT & SHA-256 org-scoped API keys (`/api/v1/*`), React + Vite + TypeScript UI (`frontend/`), and preserved Streamlit reference (`dashboard/`).
+- **Multi-Model Benchmarking (`universal/`):** Supports Residential, Commercial, Education, and Industrial buildings across `1,271,429` canonical hourly rows (`72` verified cohort facilities + `1,180`-building site-disjoint classifier):
+  - **Global XGBoost:** Seen WAPE **10.572%** / Unseen WAPE **10.205%** vs Global LightGBM **12.099%** / **10.641%** and Weekly Baseline **18.430%** / **15.296%**.
+  - **Single-Building vs Global XGBoost:** Across 15 representative buildings across all 4 domains, Global XGBoost achieved **14.55%** mean WAPE vs Single-Building XGBoost **15.24%** and Global LightGBM **15.78%**.
+  - **Lag-Free Cold-Start Prior:** `coldstart_lgbm.txt` handles `<24h` / metadata-only onboarding honestly (MAE **60.85 kWh** / WAPE **87.55%** on disjoint unseen buildings — clearly worse than `>=24h`/`>=192h` lag models and explicitly labeled as rough initial prior).
+  - **Personalization Validation Gate:** Chronological holdout comparison across **Local LightGBM**, **Global Blend**, and **Ridge Calibration** (`personalize_and_evaluate_building`), promoting only on strict holdout MAE reduction with 1-click rollback.
+  - **Guided Real-Data Historical Import (`universal/importer.py`):** Self-service dry-run + chunked PostgreSQL import of verified BDG2, UCI Household, and UCI Steel facilities tagged strictly as `historical_data`.
+  - **Verified EDA Notebooks (`notebooks/01..05`):** Reproducible executed `.ipynb` notebooks against the canonical registry and holdout artifacts.
+- **Part B 1-Minute NILM (`nilm/`):** Causal CPU PyTorch `CausalSeq2PointCNN` trained chronologically on **2,075,259** 1-minute observations (`uci_household_power_nilm`, CC BY 4.0): Test Macro MAE **70.755 W** vs Empirical Baseline **103.414 W**, **0** energy conservation violations across `298,642` test points, explicit `unallocated_residual`, `is_measured = false` provenance, and hard `422 INSUFFICIENT_RESOLUTION` / `DOMAIN_INCOMPATIBLE` safeguards. UK-DALE, MIT REDD, REFIT, Low Carbon London, and iAWE remain marked `BLOCKED` without local archives/credentials.
+- **PostgreSQL 16 + Hardened FastAPI + Modular React/Vite UI:** Alembic migrations (`0001` through `0004_v4_workflows_reports`), JWT revocation (`/api/v1/auth/logout`), auth rate limiting, production secret guard, durable job restart recovery, persisted anomaly acknowledge/resolve, recommendation status tracking, CSV + printable HTML/PDF reports, and a modular lazy-loaded React + TanStack Query + Recharts SPA (`26.24 kB` entry JS, `9/9` Vitest tests, `0` ESLint errors).
 
-> **Honest Scope Disclosures:** External datasets (BDG2, UCI ID 235, UCI ID 851) are historical records, NOT live ATME campus meter hardware. Physical submeter plugs and real-time campus meter feeds remain unverified in hardware. Fake sample data fallbacks (`SAMPLE_*`) were permanently removed in Phase 1.
+> **Honest Scope Disclosures:** External datasets (BDG2, UCI ID 235, UCI ID 851) are historical records, NOT live ATME campus meter hardware. Physical submeter plugs and real-time campus meter feeds remain unverified in hardware (TCP/HTTP gateway probes fail explicitly as `UNREACHABLE` when offline).
 
 ## Setup and Execution (Python 3.11 + PostgreSQL 16 + Node 22)
 
 1. **Start PostgreSQL 16 & run Alembic migrations:**
    ```powershell
    docker compose up -d
-   python -m alembic upgrade head
+   .\model\.venv\Scripts\python.exe -m alembic upgrade head
    ```
-   Default local connection URL (`docker-compose.yml`): `postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix` (override via `ENERGIX_DATABASE_URL`).
+   Default local connection URL (`docker-compose.yml`): `postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix` (override via `ENERGIX_DATABASE_URL`). See `.env.example` for all supported configuration variables.
 
 2. **Install Python dependencies & run full test suite:**
    ```powershell
    uv venv --python 3.11 model/.venv
    uv pip install --python model/.venv/Scripts/python.exe -r requirements.txt
-   uv pip check --python model/.venv/Scripts/python.exe
    .\model\.venv\Scripts\python.exe -m pytest -v
    ```
-   Or using standard `pip`: `py -3.11 -m venv .venv && .\.venv\Scripts\Activate.ps1 && pip install -r requirements.txt && pip check && pytest -v`.
-
-3. **Start FastAPI backend & React TypeScript UI (`frontend/`):**
+   One-command startup for FastAPI + React UI (or pass `-Ui Streamlit`):
    ```powershell
-   # Terminal 1: FastAPI (http://127.0.0.1:8000, Swagger UI at /docs)
-   .\model\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-
-   # Terminal 2: React Vite UI (http://127.0.0.1:5173)
-   cd frontend; npm install; npm run dev -- --host 127.0.0.1 --port 5173
+   .\start_app.ps1
    ```
-   Legacy single-command Streamlit + FastAPI launch remains preserved via `.\start_app.ps1`.
-
-4. **Optional Training Pipelines:**
+   Or start manually in two terminals (`http://127.0.0.1:8000/docs` and `http://127.0.0.1:5173`):
    ```powershell
-   .\model\.venv\Scripts\python.exe -m model.run                # Preserved legacy Hog BDG2 pipeline
-   .\model\.venv\Scripts\python.exe -m universal.forecasting  # Part A Universal + Industrial models
-   .\model\.venv\Scripts\python.exe -m nilm.models            # Part B CausalSeq2PointCNN 1-min NILM
+   .\model\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+   cd frontend; npm install; npm run lint; npm run test; npm run build; npm run dev -- --host 127.0.0.1 --port 5173
+   ```
+
+3. **Optional Training & Notebook Scripts:**
+   ```powershell
+   .\model\.venv\Scripts\python.exe -m model.run                  # Preserved legacy Hog BDG2 pipeline
+   .\model\.venv\Scripts\python.exe -m universal.forecasting      # Part A Universal + Industrial models
+   .\model\.venv\Scripts\python.exe -m universal.v4_benchmark     # XGBoost Global/Single-Building & Cold-Start benchmark
+   .\model\.venv\Scripts\python.exe -m universal.classification   # 4-model site-disjoint classifier comparison
+   .\model\.venv\Scripts\python.exe notebooks/build_and_verify.py # Regenerate & execute notebooks/01..05
+   .\model\.venv\Scripts\python.exe -m nilm.models                # Part B CausalSeq2PointCNN 1-min NILM
    ```
 
 ## Architecture & Key Directories

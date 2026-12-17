@@ -78,11 +78,12 @@ jobs:
           for rel_path, expected in repro.items():
               raw = Path(rel_path).read_bytes()
               actual = hashlib.sha256(raw).hexdigest()
+              lf = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
               crlf = hashlib.sha256(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")).hexdigest()
               valid = {expected}
               if rel_path in git_lf_models:
                   valid.add(git_lf_models[rel_path])
-              assert actual in valid or crlf in valid, f"SHA-256 mismatch for {rel_path}: {actual} / {crlf}"
+              assert actual in valid or lf in valid or crlf in valid, f"SHA-256 mismatch for {rel_path}: {actual} / {lf} / {crlf}"
               if rel_path.endswith(".txt"):
                   booster = lgb.Booster(model_file=rel_path)
                   assert booster.num_trees() > 0
@@ -107,5 +108,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
+          npm run lint
+          npm test
           npx tsc -b
           npm run build

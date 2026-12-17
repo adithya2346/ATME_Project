@@ -12,12 +12,13 @@ import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+import xgboost as xgb
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report, confusion_matrix, f1_score
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import LabelEncoder, StandardScaler
 
 from universal.datasets import BDG2_RAW_DIR, EXTERNAL_RAW_DIR, REPO_ROOT
 from universal.preprocessing import BDG2_TO_BROAD_CATEGORY, PROCESSED_DIR
@@ -219,6 +220,16 @@ def train_and_evaluate_classifier(
             verbosity=-1,
             n_jobs=2,
         ),
+        "xgboost": xgb.XGBClassifier(
+            n_estimators=200,
+            learning_rate=0.05,
+            max_depth=5,
+            subsample=0.85,
+            colsample_bytree=0.85,
+            eval_metric="mlogloss",
+            random_state=42,
+            n_jobs=2,
+        ),
     }
 
     eval_results: dict[str, dict[str, Any]] = {}
@@ -234,10 +245,18 @@ def train_and_evaluate_classifier(
             from sklearn.base import clone
 
             model = clone(est)
-            model.fit(X.iloc[tr_idx], y[tr_idx])
-            oof_pred[te_idx] = model.predict(X.iloc[te_idx])
-            probs = model.predict_proba(X.iloc[te_idx])
-            cls_order = list(model.classes_)
+            if name == "xgboost":
+                le = LabelEncoder()
+                y_tr_enc = le.fit_transform(y[tr_idx])
+                model.fit(X.iloc[tr_idx], y_tr_enc)
+                oof_pred[te_idx] = le.inverse_transform(model.predict(X.iloc[te_idx]))
+                probs = model.predict_proba(X.iloc[te_idx])
+                cls_order = list(le.classes_)
+            else:
+                model.fit(X.iloc[tr_idx], y[tr_idx])
+                oof_pred[te_idx] = model.predict(X.iloc[te_idx])
+                probs = model.predict_proba(X.iloc[te_idx])
+                cls_order = list(model.classes_)
             for c_i, c_name in enumerate(CATEGORIES):
                 if c_name in cls_order:
                     oof_prob[te_idx, c_i] = probs[:, cls_order.index(c_name)]
@@ -281,12 +300,19 @@ def train_and_evaluate_classifier(
 
     # Fit selected winning classifier across all profiled buildings and persist bundle + checksum.
     winner = candidates[best_name]
-    winner.fit(X, y)
+    if best_name == "xgboost":
+        le_full = LabelEncoder()
+        winner.fit(X, le_full.fit_transform(y))
+        winner_classes = list(le_full.classes_)
+    else:
+        winner.fit(X, y)
+        winner_classes = list(winner.classes_)
 
     classifier_path.parent.mkdir(parents=True, exist_ok=True)
     bundle = {
         "model_name": best_name,
         "estimator": winner,
+        "classes": winner_classes,
         "feature_columns": list(CLASSIFIER_FEATURE_COLUMNS),
         "categories": list(CATEGORIES),
         "abstention_threshold": ABSTENTION_THRESHOLD,
@@ -327,7 +353,7 @@ def classify_building_load(
     X = pd.DataFrame([[feats[c] for c in bundle["feature_columns"]]], columns=bundle["feature_columns"], dtype=float)
     est = bundle["estimator"]
     probs = est.predict_proba(X)[0]
-    cls_names = [str(c) for c in est.classes_]
+    cls_names = [str(c) for c in (bundle.get("classes") or getattr(est, "classes_", CATEGORIES))]
     prob_map = {cls_names[i]: round(float(probs[i]), 4) for i in range(len(cls_names))}
     best_idx = int(np.argmax(probs))
     best_cat = cls_names[best_idx]

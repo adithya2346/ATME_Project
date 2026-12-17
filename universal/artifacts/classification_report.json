@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-17T12:53:50.527292+00:00",
+  "generated_at_utc": "2026-12-17T15:16:52.575317+00:00",
   "total_buildings_evaluated": 1180,
   "unique_sites_grouped": 18,
   "domain_counts": {
@@ -11,7 +11,7 @@
   "evaluation_protocol": "5-fold StratifiedGroupKFold grouped by site_id (site- & building-disjoint)",
   "selected_model": "lightgbm",
   "artifact_path": "universal\\artifacts\\building_classifier.joblib",
-  "artifact_sha256": "801d99e4892c8baaf5ab7d85e3e26e47ddab988aef39a7cb3794a708b87d0e12",
+  "artifact_sha256": "c0bedfca23c659a8504c9b1a868cbee1cf83a088ad5b1eefaf46e96960c73aa8",
   "models": {
     "logistic_regression": {
       "macro_f1": 0.3761,
@@ -210,6 +210,72 @@
       "abstention_threshold": 0.55,
       "abstention_rate": 0.0644,
       "selective_macro_f1": 0.4754
+    },
+    "xgboost": {
+      "macro_f1": 0.4716,
+      "weighted_f1": 0.6151,
+      "accuracy": 0.6212,
+      "per_class": {
+        "Residential": {
+          "precision": 0.6364,
+          "recall": 0.6195,
+          "f1": 0.6278,
+          "support": 113
+        },
+        "Commercial": {
+          "precision": 0.6049,
+          "recall": 0.6259,
+          "f1": 0.6152,
+          "support": 548
+        },
+        "Education": {
+          "precision": 0.6387,
+          "recall": 0.6478,
+          "f1": 0.6432,
+          "support": 494
+        },
+        "Industrial": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 25
+        }
+      },
+      "confusion_matrix_labels": [
+        "Residential",
+        "Commercial",
+        "Education",
+        "Industrial"
+      ],
+      "confusion_matrix": [
+        [
+          70,
+          36,
+          6,
+          1
+        ],
+        [
+          34,
+          343,
+          170,
+          1
+        ],
+        [
+          5,
+          169,
+          320,
+          0
+        ],
+        [
+          1,
+          19,
+          5,
+          0
+        ]
+      ],
+      "abstention_threshold": 0.55,
+      "abstention_rate": 0.1508,
+      "selective_macro_f1": 0.4924
     }
   },
   "known_limitations": "BDG2 Commercial/Education buildings share substantial daytime schedule overlap across campuses, and Industrial representation is smaller (~25 sites/facilities). Confidence below 0.55 triggers UNKNOWN/confirmation-required rather than forced labeling."

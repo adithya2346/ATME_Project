@@ -1,0 +1,137 @@
+import { useState } from "react";
+import { Settings } from "lucide-react";
+import { AuthSession, V1Building, api } from "../lib/api";
+
+export interface SettingsPageProps {
+  token: string;
+  user: AuthSession["user"];
+  selectedBuilding: V1Building | undefined;
+  tariffs: Array<Record<string, unknown>>;
+  onRefreshAll: () => Promise<void>;
+}
+
+export default function SettingsPage({ token, user, selectedBuilding, tariffs, onRefreshAll }: SettingsPageProps) {
+  const [tariffType, setTariffType] = useState("flat");
+  const [currency, setCurrency] = useState("INR");
+  const [flatRate, setFlatRate] = useState(8.0);
+  const [peakRate, setPeakRate] = useState(11.0);
+  const [offpeakRate, setOffpeakRate] = useState(6.0);
+  const [carbonFactor, setCarbonFactor] = useState(0.71);
+  const [keyName, setKeyName] = useState("Campus Gateway Key");
+  const [generatedKey, setGeneratedKey] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  return (
+    <div className="space-y-6">
+      {(msg || err) && (
+        <div role={err ? "alert" : "status"} className={`rounded-2xl border px-4 py-3 text-xs ${err ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-glow/40 bg-glow/10 text-glow"}`}>
+          {err || msg}
+        </div>
+      )}
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="glass-panel rounded-3xl p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <Settings className="size-4 text-glow" />
+            <h2 className="text-base font-semibold">Tariff &amp; Carbon Emissions Configuration</h2>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Saved per building ({selectedBuilding?.building_id || "organization default"}). These remain explicit estimation assumptions, not utility billing contracts.
+          </p>
+          <form
+            className="grid gap-3 sm:grid-cols-2 text-xs"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setErr(null);
+              try {
+                await api.saveTariff(token, {
+                  building_id: selectedBuilding?.building_id ?? null,
+                  tariff_type: tariffType,
+                  currency,
+                  flat_rate_per_kwh: flatRate,
+                  peak_rate_per_kwh: tariffType === "tou" ? peakRate : null,
+                  offpeak_rate_per_kwh: tariffType === "tou" ? offpeakRate : null,
+                  carbon_factor_kg_per_kwh: carbonFactor,
+                  assumption_source: "User-configured tariff schedule",
+                });
+                setMsg("Tariff schedule saved to PostgreSQL.");
+                await onRefreshAll();
+              } catch (ex) {
+                setErr((ex as Error).message);
+              }
+            }}
+          >
+            <label className="space-y-1">
+              <span>Tariff Mode</span>
+              <select value={tariffType} onChange={(e) => setTariffType(e.target.value)} className="w-full rounded-xl border border-hairline bg-background px-3 py-2">
+                <option value="flat">Flat Energy Tariff</option>
+                <option value="tou">Time-of-Use (TOU)</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span>Currency</span>
+              <input value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-xl border border-hairline bg-background px-3 py-2" />
+            </label>
+            <label className="space-y-1">
+              <span>Flat Rate (/kWh)</span>
+              <input type="number" step="0.1" value={flatRate} onChange={(e) => setFlatRate(Number(e.target.value))} className="w-full rounded-xl border border-hairline bg-background px-3 py-2" />
+            </label>
+            <label className="space-y-1">
+              <span>Carbon Factor (kg CO2/kWh)</span>
+              <input type="number" step="0.01" value={carbonFactor} onChange={(e) => setCarbonFactor(Number(e.target.value))} className="w-full rounded-xl border border-hairline bg-background px-3 py-2" />
+            </label>
+            {tariffType === "tou" && (
+              <>
+                <label className="space-y-1">
+                  <span>Peak Rate (/kWh)</span>
+                  <input type="number" step="0.1" value={peakRate} onChange={(e) => setPeakRate(Number(e.target.value))} className="w-full rounded-xl border border-hairline bg-background px-3 py-2" />
+                </label>
+                <label className="space-y-1">
+                  <span>Off-Peak Rate (/kWh)</span>
+                  <input type="number" step="0.1" value={offpeakRate} onChange={(e) => setOffpeakRate(Number(e.target.value))} className="w-full rounded-xl border border-hairline bg-background px-3 py-2" />
+                </label>
+              </>
+            )}
+            <button type="submit" className="sm:col-span-2 rounded-xl bg-glow px-4 py-2 font-semibold text-black hover:opacity-90">
+              Save Tariff Schedule
+            </button>
+          </form>
+          <div className="text-[11px] text-muted-foreground">Active saved tariff rules: {tariffs.length}</div>
+        </div>
+
+        <div className="glass-panel rounded-3xl p-5 space-y-4">
+          <h3 className="text-sm font-semibold">Organization Profile &amp; Meter API Keys</h3>
+          <div className="rounded-2xl border border-hairline bg-card/70 p-3 text-xs space-y-1">
+            <div>User: <strong>{user.full_name}</strong> ({user.email})</div>
+            <div className="text-muted-foreground">Organization ID: {user.org_id} · Role: {user.role}</div>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <input value={keyName} onChange={(e) => setKeyName(e.target.value)} className="flex-1 rounded-xl border border-hairline bg-background px-3 py-2" />
+            <button
+              type="button"
+              onClick={async () => {
+                setErr(null);
+                try {
+                  const res = await api.createApiKey(token, keyName.trim() || "API Key");
+                  setGeneratedKey(res.api_key);
+                  setMsg(res.warning);
+                } catch (e) {
+                  setErr((e as Error).message);
+                }
+              }}
+              className="rounded-xl border border-hairline px-3.5 py-2 hover:border-glow/40"
+            >
+              Generate Org API Key
+            </button>
+          </div>
+          {generatedKey && (
+            <div className="rounded-xl border border-glow/40 bg-glow/10 p-3 font-mono text-xs break-all text-glow">
+              {generatedKey}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
