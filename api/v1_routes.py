@@ -1287,6 +1287,7 @@ def v1_train_personalized(
     session.add(
         BackgroundJob(
             job_id=job_id,
+            organization_id=ctx.org_id,
             job_type="personalized_training",
             target_id=bld.building_id,
             status="queued",
@@ -1786,6 +1787,11 @@ def v1_promote_model(
 ) -> dict[str, Any]:
     if ctx.role not in {"owner", "admin"}:
         raise HTTPException(status_code=403, detail="Only owners/admins can promote model versions.")
+    existing = session.get(ModelRegistryEntry, model_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found in registry.")
+    if existing.building_id:
+        _get_org_building(session, existing.building_id, ctx)
     try:
         res = promote_model_version(session, model_id)
     except KeyError as exc:
@@ -1810,12 +1816,12 @@ def v1_list_jobs(
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
-    org_buildings = {
-        b.building_id
-        for b in session.scalars(select(Building).where(Building.organization_id == ctx.org_id)).all()
-    }
-    rows = session.scalars(select(BackgroundJob).order_by(desc(BackgroundJob.started_at_utc)).limit(limit * 2)).all()
-    filtered = [j for j in rows if j.target_id in org_buildings][:limit]
+    filtered = session.scalars(
+        select(BackgroundJob)
+        .where(BackgroundJob.organization_id == ctx.org_id)
+        .order_by(desc(BackgroundJob.started_at_utc))
+        .limit(limit)
+    ).all()
     return {
         "jobs": [
             {
@@ -1840,7 +1846,7 @@ def v1_get_job(
     session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     job = session.get(BackgroundJob, job_id)
-    if job is None:
+    if job is None or job.organization_id != ctx.org_id:
         raise HTTPException(status_code=404, detail=f"Background job '{job_id}' not found.")
     return {
         "job_id": job.job_id,
