@@ -1910,10 +1910,11 @@ def v1_models_comparison(ctx: AuthContext = Depends(require_auth)) -> dict[str, 
 
     return {
         "v4_comparison": _load("universal/artifacts/v4_model_comparison.json"),
+        "served_pipeline_evaluation": _load("universal/artifacts/served_pipeline_evaluation.json"),
         "universal_evaluation": _load("universal/artifacts/universal_evaluation.json"),
         "classification_report": _load("universal/artifacts/classification_report.json"),
         "industrial_evaluation": _load("universal/artifacts/industrial_evaluation.json"),
-        "nilm_evaluation": _load("nilm/artifacts/nilm_evaluation.json"),
+        "nilm_evaluation": _load("nilm/artifacts/nilm_deployed_evaluation.json") or _load("nilm/artifacts/nilm_evaluation.json"),
         "legacy_hog_metrics": _load("data/metrics.json"),
     }
 

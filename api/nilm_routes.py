@@ -26,7 +26,7 @@ from db.models import (
     NilmModelVersion,
 )
 from nilm.datasets import UCI_HOUSEHOLD_1MIN_CSV_GZ, UCI_SUBMETERS
-from nilm.estimation import DomainApplicabilityError, check_nilm_eligibility, run_nilm_disaggregation
+from nilm.estimation import DomainApplicabilityError, _laundry_limitation_text, check_nilm_eligibility, run_nilm_disaggregation
 from nilm.models import EVAL_REPORT_PATH, MANIFEST_PATH
 from nilm.personalization import supported_appliance_catalog, validate_appliance_registration
 from nilm.preprocessing import InsufficientResolutionError, TARGET_CIRCUITS
@@ -588,7 +588,7 @@ def get_latest_nilm(
         "is_measured": run_row.is_measured,
         "applicability_limitations": [
             "Trained on 1 household's grouped circuit submeters (UCI ID 235), NOT individual plug sensors.",
-            "Laundry circuit recall is low (test F1=0.1807); unallocated residual captures unmonitored appliances.",
+            _laundry_limitation_text(),
         ],
         "provenance_disclosure": run_row.provenance_disclosure,
         "summary_by_circuit": summary_by_circuit,
