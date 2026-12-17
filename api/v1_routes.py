@@ -1054,6 +1054,42 @@ def v1_consumption_csv(building_id: str, start: datetime | None = None, end: dat
                     headers={"Content-Disposition": 'attachment; filename="energy-consumption.csv"'})
 
 
+def _resolve_verified_personalized_artifact(
+    reg_meta: dict[str, Any],
+    *,
+    personalized_dir: Path = PERSONALIZED_DIR,
+) -> Path:
+    """Restrict personalized model paths to PERSONALIZED_DIR and verify stored SHA-256 before loading."""
+    raw_path = str(reg_meta.get("active_model_path") or "").strip()
+    expected_sha = str(reg_meta.get("artifact_sha256") or "").strip().lower()
+    if not raw_path:
+        raise HTTPException(status_code=400, detail="Personalized model artifact path is missing.")
+    if not expected_sha or len(expected_sha) != 64:
+        raise HTTPException(status_code=400, detail="Personalized model artifact checksum is missing or invalid.")
+
+    allowed_root = personalized_dir.resolve()
+    raw_candidate = Path(raw_path)
+    if not raw_candidate.is_absolute():
+        # Resolve relative to repo root (personalized_dir's repo parent) or CWD
+        repo_candidate = (allowed_root.parents[2] / raw_candidate) if len(allowed_root.parents) >= 3 else raw_candidate
+        raw_candidate = repo_candidate if repo_candidate.exists() else (Path.cwd() / raw_candidate)
+    candidate = raw_candidate.resolve()
+
+    if not candidate.is_relative_to(allowed_root) or not candidate.is_file():
+        raise HTTPException(
+            status_code=400,
+            detail="Personalized model artifact path is invalid or outside the allowed artifacts directory.",
+        )
+
+    actual_sha = hashlib.sha256(candidate.read_bytes()).hexdigest().lower()
+    if not hmac.compare_digest(actual_sha, expected_sha):
+        raise HTTPException(
+            status_code=500,
+            detail="Personalized model artifact checksum verification failed.",
+        )
+    return candidate
+
+
 @v1_router.post("/forecast/generate")
 def v1_generate_forecast(
     body: V1ForecastRequest,
@@ -1138,7 +1174,7 @@ def v1_generate_forecast(
         routing_reason = f"Limited history ({elig.valid_history_hours}h < 192h warmup required for universal lags); median fallback used."
     elif body.model_family == "auto" and reg_file.exists() and (json.loads(reg_file.read_text(encoding="utf-8")).get("promoted") is True):
         reg_meta = json.loads(reg_file.read_text(encoding="utf-8"))
-        local_model_path = Path(reg_meta["active_model_path"])
+        local_model_path = _resolve_verified_personalized_artifact(reg_meta)
         preds_df = _UNIVERSAL_FORECASTER.predict_next_24h(
             hist_df,
             target_timestamps_utc=target_strs,
