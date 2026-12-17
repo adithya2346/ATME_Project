@@ -362,3 +362,32 @@ class ApplianceEvent(Base):
     peak_power_w: Mapped[float] = mapped_column(Float, nullable=False)
     estimated_energy_kwh: Mapped[float] = mapped_column(Float, nullable=False)
     is_measured: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class SchedulerRunRecord(Base):
+    __tablename__ = "scheduler_runs"
+
+    building_id: Mapped[str] = mapped_column(ForeignKey("buildings.building_id", ondelete="CASCADE"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16), primary_key=True)
+    scheduled_origin_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    execution_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    last_execution_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ReplayStateRecord(Base):
+    __tablename__ = "replay_state"
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    start_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    end_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    simulated_time_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    speed: Mapped[float] = mapped_column(Float, nullable=False)
+    playback_state: Mapped[str] = mapped_column(String(32), nullable=False)
+    warmup_loaded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    hours_replayed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -1,0 +1,1374 @@
+{
+  "total_facilities": 72,
+  "unique_physical_identities": 72,
+  "facilities": [
+    {
+      "canonical_building_id": "Cockatoo_industrial_Nathaniel",
+      "original_source_building_id": "Cockatoo_industrial_Nathaniel",
+      "physical_site_id": "Cockatoo",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Cockatoo::Cockatoo_industrial_Nathaniel",
+      "number_of_observations": 16052,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T05:00:00Z to 2018-01-01T04:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.914957,
+        "causal_imputed_slots": 9,
+        "missing_slots": 1492
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Cockatoo_industrial_Sarita",
+      "original_source_building_id": "Cockatoo_industrial_Sarita",
+      "physical_site_id": "Cockatoo",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Cockatoo::Cockatoo_industrial_Sarita",
+      "number_of_observations": 16128,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T05:00:00Z to 2018-01-01T04:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.919289,
+        "causal_imputed_slots": 9,
+        "missing_slots": 1416
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Fox_lodging_Helen",
+      "original_source_building_id": "Fox_lodging_Helen",
+      "physical_site_id": "Fox",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Fox::Fox_lodging_Helen",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T07:00:00Z to 2018-01-01T06:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 1,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Fox_retail_Manie",
+      "original_source_building_id": "Fox_retail_Manie",
+      "physical_site_id": "Fox",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Retail",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Fox::Fox_retail_Manie",
+      "number_of_observations": 17530,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T07:00:00Z to 2018-01-01T06:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.999202,
+        "causal_imputed_slots": 2,
+        "missing_slots": 14
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_education_Casandra",
+      "original_source_building_id": "Hog_education_Casandra",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Hog::Hog_education_Casandra",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_education_Donnie",
+      "original_source_building_id": "Hog_education_Donnie",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Hog::Hog_education_Donnie",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_education_Jewel",
+      "original_source_building_id": "Hog_education_Jewel",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Hog::Hog_education_Jewel",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_education_Jordan",
+      "original_source_building_id": "Hog_education_Jordan",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Hog::Hog_education_Jordan",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_education_Madge",
+      "original_source_building_id": "Hog_education_Madge",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Hog::Hog_education_Madge",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_education_Rachael",
+      "original_source_building_id": "Hog_education_Rachael",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Hog::Hog_education_Rachael",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_industrial_Jay",
+      "original_source_building_id": "Hog_industrial_Jay",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Hog::Hog_industrial_Jay",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 4,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_industrial_Jeremy",
+      "original_source_building_id": "Hog_industrial_Jeremy",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Hog::Hog_industrial_Jeremy",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_industrial_Joanne",
+      "original_source_building_id": "Hog_industrial_Joanne",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Hog::Hog_industrial_Joanne",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_industrial_Mariah",
+      "original_source_building_id": "Hog_industrial_Mariah",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Hog::Hog_industrial_Mariah",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_industrial_Quentin",
+      "original_source_building_id": "Hog_industrial_Quentin",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Hog::Hog_industrial_Quentin",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_lodging_Brian",
+      "original_source_building_id": "Hog_lodging_Brian",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Hog::Hog_lodging_Brian",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 1,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_lodging_Francisco",
+      "original_source_building_id": "Hog_lodging_Francisco",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Hog::Hog_lodging_Francisco",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_lodging_Hal",
+      "original_source_building_id": "Hog_lodging_Hal",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Hog::Hog_lodging_Hal",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_lodging_Nikki",
+      "original_source_building_id": "Hog_lodging_Nikki",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Hog::Hog_lodging_Nikki",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_lodging_Ora",
+      "original_source_building_id": "Hog_lodging_Ora",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Hog::Hog_lodging_Ora",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_lodging_Shanti",
+      "original_source_building_id": "Hog_lodging_Shanti",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Hog::Hog_lodging_Shanti",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Almeda",
+      "original_source_building_id": "Hog_office_Almeda",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Almeda",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Bessie",
+      "original_source_building_id": "Hog_office_Bessie",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Bessie",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Betsy",
+      "original_source_building_id": "Hog_office_Betsy",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Betsy",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Bill",
+      "original_source_building_id": "Hog_office_Bill",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Bill",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Denita",
+      "original_source_building_id": "Hog_office_Denita",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Denita",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Gustavo",
+      "original_source_building_id": "Hog_office_Gustavo",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Gustavo",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Lavon",
+      "original_source_building_id": "Hog_office_Lavon",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Lavon",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Lizzie",
+      "original_source_building_id": "Hog_office_Lizzie",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Lizzie",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Mary",
+      "original_source_building_id": "Hog_office_Mary",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Mary",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Merilyn",
+      "original_source_building_id": "Hog_office_Merilyn",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Merilyn",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Mike",
+      "original_source_building_id": "Hog_office_Mike",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Mike",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Miriam",
+      "original_source_building_id": "Hog_office_Miriam",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Miriam",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Myles",
+      "original_source_building_id": "Hog_office_Myles",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Myles",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Napoleon",
+      "original_source_building_id": "Hog_office_Napoleon",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Napoleon",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_office_Shawna",
+      "original_source_building_id": "Hog_office_Shawna",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Office",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_office_Shawna",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_public_Crystal",
+      "original_source_building_id": "Hog_public_Crystal",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Public services",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_public_Crystal",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_public_Gerard",
+      "original_source_building_id": "Hog_public_Gerard",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Public services",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_public_Gerard",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_public_Kevin",
+      "original_source_building_id": "Hog_public_Kevin",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Public services",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_public_Kevin",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_public_Octavia",
+      "original_source_building_id": "Hog_public_Octavia",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Public services",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Hog::Hog_public_Octavia",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_warehouse_Louise",
+      "original_source_building_id": "Hog_warehouse_Louise",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Warehouse/storage",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Hog::Hog_warehouse_Louise",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 1,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Hog_warehouse_Porsha",
+      "original_source_building_id": "Hog_warehouse_Porsha",
+      "physical_site_id": "Hog",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Warehouse/storage",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Hog::Hog_warehouse_Porsha",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T06:00:00Z to 2018-01-01T05:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 3,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Armando",
+      "original_source_building_id": "Lamb_education_Armando",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Armando",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Eula",
+      "original_source_building_id": "Lamb_education_Eula",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Eula",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Gabrielle",
+      "original_source_building_id": "Lamb_education_Gabrielle",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Gabrielle",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Lazaro",
+      "original_source_building_id": "Lamb_education_Lazaro",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Lazaro",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Lucas",
+      "original_source_building_id": "Lamb_education_Lucas",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Lucas",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Mae",
+      "original_source_building_id": "Lamb_education_Mae",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Mae",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Sara",
+      "original_source_building_id": "Lamb_education_Sara",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Sara",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_education_Willetta",
+      "original_source_building_id": "Lamb_education_Willetta",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Lamb::Lamb_education_Willetta",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_industrial_Carla",
+      "original_source_building_id": "Lamb_industrial_Carla",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Lamb::Lamb_industrial_Carla",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_industrial_Enrique",
+      "original_source_building_id": "Lamb_industrial_Enrique",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Lamb::Lamb_industrial_Enrique",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_industrial_Venessa",
+      "original_source_building_id": "Lamb_industrial_Venessa",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Lamb::Lamb_industrial_Venessa",
+      "number_of_observations": 17500,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.997492,
+        "causal_imputed_slots": 1,
+        "missing_slots": 44
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Lamb_industrial_Willard",
+      "original_source_building_id": "Lamb_industrial_Willard",
+      "physical_site_id": "Lamb",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Manufacturing/industrial",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Lamb::Lamb_industrial_Willard",
+      "number_of_observations": 16450,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.937642,
+        "causal_imputed_slots": 8,
+        "missing_slots": 1094
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Moose_education_Ricardo",
+      "original_source_building_id": "Moose_education_Ricardo",
+      "physical_site_id": "Moose",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Education",
+      "normalized_category": "Education",
+      "physical_facility_identity": "Moose::Moose_education_Ricardo",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T05:00:00Z to 2018-01-01T04:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Rat_retail_Jeffrey",
+      "original_source_building_id": "Rat_retail_Jeffrey",
+      "physical_site_id": "Rat",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Retail",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Rat::Rat_retail_Jeffrey",
+      "number_of_observations": 17520,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T05:00:00Z to 2018-01-01T04:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.998632,
+        "causal_imputed_slots": 3,
+        "missing_slots": 24
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Rat_warehouse_Doretta",
+      "original_source_building_id": "Rat_warehouse_Doretta",
+      "physical_site_id": "Rat",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Warehouse/storage",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Rat::Rat_warehouse_Doretta",
+      "number_of_observations": 17520,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T05:00:00Z to 2018-01-01T04:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.998632,
+        "causal_imputed_slots": 3,
+        "missing_slots": 24
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Rat_warehouse_Eloisa",
+      "original_source_building_id": "Rat_warehouse_Eloisa",
+      "physical_site_id": "Rat",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Warehouse/storage",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "Rat::Rat_warehouse_Eloisa",
+      "number_of_observations": 17520,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T05:00:00Z to 2018-01-01T04:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.998632,
+        "causal_imputed_slots": 4,
+        "missing_slots": 24
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Armand",
+      "original_source_building_id": "Robin_lodging_Armand",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Armand",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Celia",
+      "original_source_building_id": "Robin_lodging_Celia",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Celia",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Donna",
+      "original_source_building_id": "Robin_lodging_Donna",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Donna",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Dorthy",
+      "original_source_building_id": "Robin_lodging_Dorthy",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Dorthy",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Elmer",
+      "original_source_building_id": "Robin_lodging_Elmer",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Elmer",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Janie",
+      "original_source_building_id": "Robin_lodging_Janie",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Janie",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Oliva",
+      "original_source_building_id": "Robin_lodging_Oliva",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Oliva",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_lodging_Renea",
+      "original_source_building_id": "Robin_lodging_Renea",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Lodging/residential",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "Robin::Robin_lodging_Renea",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Robin_public_Cami",
+      "original_source_building_id": "Robin_public_Cami",
+      "physical_site_id": "Robin",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Public services",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Robin::Robin_public_Cami",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "UCI_Industrial_SteelPlant",
+      "original_source_building_id": "Steel_Daewoo_Gwangyang",
+      "physical_site_id": "DAEWOO_Steel_Gwangyang",
+      "dataset_source": "uci_steel_industry",
+      "original_building_category": "SteelManufacturing",
+      "normalized_category": "Industrial",
+      "physical_facility_identity": "DAEWOO_Steel_Gwangyang::Steel_Daewoo_Gwangyang",
+      "number_of_observations": 8760,
+      "total_hourly_slots": 8760,
+      "date_range": "2017-12-31T15:00:00Z to 2018-12-31T14:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 0,
+        "missing_slots": 0
+      },
+      "source_license": "CC BY 4.0 (UCI Machine Learning Repository)"
+    },
+    {
+      "canonical_building_id": "UCI_Residential_House1",
+      "original_source_building_id": "Household_FR_Sceaux",
+      "physical_site_id": "UCI_ID235_Sceaux",
+      "dataset_source": "uci_household_power",
+      "original_building_category": "SingleFamilyHousehold",
+      "normalized_category": "Residential",
+      "physical_facility_identity": "UCI_ID235_Sceaux::Household_FR_Sceaux",
+      "number_of_observations": 34163,
+      "total_hourly_slots": 34589,
+      "date_range": "2006-12-16T16:00:00Z to 2010-11-26T20:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.987684,
+        "causal_imputed_slots": 6,
+        "missing_slots": 426
+      },
+      "source_license": "CC BY 4.0 (UCI Machine Learning Repository)"
+    },
+    {
+      "canonical_building_id": "Wolf_retail_Harriett",
+      "original_source_building_id": "Wolf_retail_Harriett",
+      "physical_site_id": "Wolf",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Retail",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Wolf::Wolf_retail_Harriett",
+      "number_of_observations": 17212,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 0.981076,
+        "causal_imputed_slots": 152,
+        "missing_slots": 332
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Wolf_retail_Marcella",
+      "original_source_building_id": "Wolf_retail_Marcella",
+      "physical_site_id": "Wolf",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Retail",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Wolf::Wolf_retail_Marcella",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 1,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    },
+    {
+      "canonical_building_id": "Wolf_retail_Toshia",
+      "original_source_building_id": "Wolf_retail_Toshia",
+      "physical_site_id": "Wolf",
+      "dataset_source": "bdg2_multisite",
+      "original_building_category": "Retail",
+      "normalized_category": "Commercial",
+      "physical_facility_identity": "Wolf::Wolf_retail_Toshia",
+      "number_of_observations": 17544,
+      "total_hourly_slots": 17544,
+      "date_range": "2016-01-01T00:00:00Z to 2017-12-31T23:00:00Z",
+      "sampling_frequency": "3600s (canonical hourly)",
+      "data_quality": {
+        "observed_coverage": 1.0,
+        "causal_imputed_slots": 1,
+        "missing_slots": 0
+      },
+      "source_license": "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)"
+    }
+  ]
+}

@@ -12,7 +12,14 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
-from db.models import Building, EnergyReading, ForecastPoint, ForecastRun
+from db.models import (
+    Building,
+    EnergyReading,
+    ForecastPoint,
+    ForecastRun,
+    ReplayStateRecord,
+    SchedulerRunRecord,
+)
 from db.session import build_engine, check_postgres_ready, db_session, init_schema_direct
 
 
@@ -41,6 +48,8 @@ def migrate_sqlite_to_postgres(
         rd_rows = [dict(r) for r in src.execute("SELECT * FROM readings;").fetchall()]
         fr_rows = [dict(r) for r in src.execute("SELECT * FROM forecast_runs;").fetchall()]
         fp_rows = [dict(r) for r in src.execute("SELECT * FROM forecast_points;").fetchall()]
+        sr_rows = [dict(r) for r in src.execute("SELECT * FROM scheduler_runs;").fetchall()] if src.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='scheduler_runs';").fetchone() else []
+        rs_rows = [dict(r) for r in src.execute("SELECT * FROM replay_state;").fetchall()] if src.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='replay_state';").fetchone() else []
     finally:
         src.close()
 
@@ -52,8 +61,17 @@ def migrate_sqlite_to_postgres(
             "readings": len(rd_rows),
             "forecast_runs": len(fr_rows),
             "forecast_points": len(fp_rows),
+            "scheduler_runs": len(sr_rows),
+            "replay_state": len(rs_rows),
         },
-        "migrated_counts": {"buildings": 0, "readings": 0, "forecast_runs": 0, "forecast_points": 0},
+        "migrated_counts": {
+            "buildings": 0,
+            "readings": 0,
+            "forecast_runs": 0,
+            "forecast_points": 0,
+            "scheduler_runs": 0,
+            "replay_state": 0,
+        },
     }
     if dry_run:
         return report
@@ -160,12 +178,50 @@ def migrate_sqlite_to_postgres(
             )
             report["migrated_counts"]["forecast_points"] += 1
 
+        for sr in sr_rows:
+            orig_dt = _parse_dt(sr["scheduled_origin_utc"])
+            if s.get(SchedulerRunRecord, (sr["building_id"], sr["mode"], orig_dt)) is None:
+                s.add(
+                    SchedulerRunRecord(
+                        building_id=sr["building_id"],
+                        mode=sr["mode"],
+                        scheduled_origin_utc=orig_dt,
+                        execution_status=sr["execution_status"],
+                        attempt_count=int(sr["attempt_count"]),
+                        last_execution_utc=_parse_dt(sr["last_execution_utc"]),
+                        run_id=sr.get("run_id"),
+                        failure_reason=sr.get("failure_reason"),
+                    )
+                )
+                report["migrated_counts"]["scheduler_runs"] += 1
+
+        for rs in rs_rows:
+            if s.get(ReplayStateRecord, rs["session_id"]) is None:
+                s.add(
+                    ReplayStateRecord(
+                        session_id=rs["session_id"],
+                        start_date=rs["start_date"],
+                        end_date=rs["end_date"],
+                        simulated_time_utc=_parse_dt(rs["simulated_time_utc"]),
+                        speed=float(rs["speed"]),
+                        playback_state=rs["playback_state"],
+                        warmup_loaded=bool(rs["warmup_loaded"]),
+                        hours_replayed=int(rs["hours_replayed"]),
+                        total_hours=int(rs["total_hours"]),
+                        last_error=rs.get("last_error"),
+                        updated_at_utc=_parse_dt(rs["updated_at_utc"]),
+                    )
+                )
+                report["migrated_counts"]["replay_state"] += 1
+
     with db_session(factory) as s:
         report["target_counts"] = {
             "buildings": int(s.scalar(select(func.count()).select_from(Building)) or 0),
             "readings": int(s.scalar(select(func.count()).select_from(EnergyReading)) or 0),
             "forecast_runs": int(s.scalar(select(func.count()).select_from(ForecastRun)) or 0),
             "forecast_points": int(s.scalar(select(func.count()).select_from(ForecastPoint)) or 0),
+            "scheduler_runs": int(s.scalar(select(func.count()).select_from(SchedulerRunRecord)) or 0),
+            "replay_state": int(s.scalar(select(func.count()).select_from(ReplayStateRecord)) or 0),
         }
     return report
 

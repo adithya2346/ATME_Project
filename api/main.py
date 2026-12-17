@@ -155,14 +155,19 @@ def _configured_cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize SQLite storage cleanly and manage automatic scheduler & replay threads."""
-    cfg, storage, _ = get_runtime_services()
-    scheduler = DayAheadScheduler(storage, cfg)
-    scheduler.start()
+    """Initialize operational PostgreSQL storage (or isolated SQLite fixture) & manage scheduler/replay."""
+    scheduler: DayAheadScheduler | None = None
+    try:
+        cfg, storage, _ = get_runtime_services()
+        scheduler = DayAheadScheduler(storage, cfg)  # type: ignore[arg-type]
+        scheduler.start()
+    except Exception as exc:
+        logger.warning("Realtime operational storage initialization skipped/degraded at startup: %s", exc)
     try:
         yield
     finally:
-        scheduler.stop()
+        if scheduler is not None:
+            scheduler.stop()
         shutdown_runtime_services()
 
 
@@ -505,8 +510,7 @@ def get_forecast(
 ) -> list[ForecastPoint]:
     """Return actual and predicted energy consumption for the requested building.
 
-    Reads from ``data/forecast.csv`` when present; falls back to explicitly opted-in
-    sample data only when ``ALLOW_SAMPLE_MODE`` is enabled and no live artifacts exist.
+    Reads strictly from verified ``data/forecast.csv`` and fails closed when unavailable.
     """
     normalized_id = building_id.strip()
     if not normalized_id or not BUILDING_ID_PATTERN.fullmatch(normalized_id):

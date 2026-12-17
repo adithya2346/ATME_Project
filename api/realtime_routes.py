@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Header, HTTPException, Query, Request, status
 
+from db.realtime_pg import PostgresRealtimeStore
+from db.session import get_database_url
 from realtime.config import RealtimeConfig, load_config
 from realtime.inference import InferenceError, generate_forecast_for_building, get_model_registry
 from realtime.ingestion import IngestionError, ingest_csv_payload, ingest_readings_payload
@@ -48,23 +51,50 @@ from realtime.time_utils import (
 router = APIRouter()
 
 _SERVICES_LOCK = threading.Lock()
-_STORAGES: dict[str, RealtimeStorage] = {}
+_STORAGES: dict[str, RealtimeStorage | PostgresRealtimeStore] = {}
 _REPLAY_CONTROLLERS: dict[str, ReplayController] = {}
 
 
-def get_runtime_services() -> tuple[RealtimeConfig, RealtimeStorage, ReplayController]:
-    """Resolve current config and thread-safe SQLite storage & replay controller."""
+def get_runtime_services() -> tuple[RealtimeConfig, RealtimeStorage | PostgresRealtimeStore, ReplayController]:
+    """Resolve operational PostgreSQL store (default) or explicit SQLite test fixture override."""
     cfg = load_config()
-    key = str(cfg.db_path.resolve())
+    explicit_sqlite = (os.getenv("ENERGIX_DB_PATH") or "").strip()
+    force_pg = (os.getenv("ENERGIX_REALTIME_BACKEND") or "").strip().lower() == "postgres"
+
+    if explicit_sqlite and not force_pg:
+        key = f"sqlite::{cfg.db_path.resolve()}"
+        with _SERVICES_LOCK:
+            storage = _STORAGES.get(key)
+            if storage is None:
+                storage = RealtimeStorage(cfg.db_path)
+                storage.initialize()
+                _STORAGES[key] = storage
+            replay = _REPLAY_CONTROLLERS.get(key)
+            if replay is None:
+                replay = ReplayController(storage, cfg)
+                _REPLAY_CONTROLLERS[key] = replay
+            else:
+                replay.config = cfg
+        return cfg, storage, replay
+
+    db_url = get_database_url()
+    key = f"pg::{db_url}"
     with _SERVICES_LOCK:
         storage = _STORAGES.get(key)
         if storage is None:
-            storage = RealtimeStorage(cfg.db_path)
-            storage.initialize()
+            pg_store = PostgresRealtimeStore(db_url)
+            try:
+                pg_store.initialize()
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"PostgreSQL unavailable for realtime operations: {exc}",
+                ) from exc
+            storage = pg_store
             _STORAGES[key] = storage
         replay = _REPLAY_CONTROLLERS.get(key)
         if replay is None:
-            replay = ReplayController(storage, cfg)
+            replay = ReplayController(storage, cfg)  # type: ignore[arg-type]
             _REPLAY_CONTROLLERS[key] = replay
         else:
             replay.config = cfg
