@@ -522,6 +522,10 @@ export function VirtualMeterProvider({ children }: { children: React.ReactNode }
   return <VirtualMeterContext.Provider value={value}>{children}</VirtualMeterContext.Provider>;
 }
 
+export function useOptionalVirtualMeter(): VirtualMeterContextValue | null {
+  return useContext(VirtualMeterContext);
+}
+
 export function useVirtualMeter() {
   const ctx = useContext(VirtualMeterContext);
   if (!ctx) {
