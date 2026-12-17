@@ -8,6 +8,7 @@ import {
   Database,
   Factory,
   FileText,
+  Gauge,
   Home,
   LayoutDashboard,
   Radio,
@@ -27,6 +28,7 @@ export type PageKey =
   | "industrial"
   | "buildings"
   | "replay"
+  | "virtual-smart-meter"
   | "reports"
   | "models"
   | "settings";
@@ -62,6 +64,7 @@ export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
   {
     group: "Operations",
     items: [
+      { key: "virtual-smart-meter", label: "Virtual Smart Meter", title: "Virtual Smart Meter Appliance Simulator", icon: <Gauge className="size-3.5" aria-hidden="true" /> },
       { key: "buildings", label: "Buildings & Import", title: "Buildings, Meters & Historical Import", icon: <Building2 className="size-3.5" aria-hidden="true" /> },
       { key: "replay", label: "Live & Replay", title: "Live Telemetry & Simulation Replay", icon: <Radio className="size-3.5" aria-hidden="true" /> },
     ],
