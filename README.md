@@ -349,7 +349,7 @@ python -m pytest -v
 python -m pytest model/tests -v
 ```
 
-The test suite verifies **123** automated tests across all modules: Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), Member 3 dashboard data-access/UI (`37` tests), original end-to-end integration/security/live-Uvicorn tests (`12` tests), and real-time ingestion/storage/timezone/inference/scheduler/replay/API tests (`20` tests). See `model/PLAN.md` for Member 1's phase ledger.
+The test suite verifies **126** automated tests across all modules: Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), Member 3 dashboard data-access/UI (`37` tests), original end-to-end integration/security/live-Uvicorn tests (`12` tests), and real-time ingestion/storage/timezone/inference/scheduler/replay/API/release-gate tests (`23` tests). See `model/PLAN.md` for Member 1's phase ledger.
 
 *Note on pytest warnings:* `starlette.testclient` (`starlette==1.10.0` via `fastapi==0.168.1`) emits one upstream `StarletteDeprecationWarning` requesting `httpx2` when importing `TestClient` with `httpx==0.29.0`; zero deprecation warnings originate from project source code.
 
@@ -394,5 +394,15 @@ The platform now supports three isolated operating modes backed by SQLite WAL pe
    python scripts/replay_demo.py --api-key $env:ENERGIX_API_KEY --steps 72 --reset
    python scripts/ingest_readings.py --api-key $env:ENERGIX_API_KEY --hours 240 --trigger-forecast
    ```
+
+### Connecting a future physical meter, backups & campus model retraining
+
+- **Connecting a physical meter gateway:** Register the campus building in the SQLite `buildings` table with its IANA timezone (e.g. `Asia/Kolkata`) and explicit `model_applicable` setting, then configure the telemetry gateway to `POST /readings` with header `X-API-Key: <ENERGIX_API_KEY>`, hourly-aligned timezone-aware ISO-8601 timestamps, `kwh >= 0.0`, and an explicit non-test `source`.
+- **Database backup and restore (WAL-safe):** Run Python's online SQLite backup API while the server runs:
+  ```powershell
+  python -c "import sqlite3; src=sqlite3.connect('runtime/energix.sqlite3'); dst=sqlite3.connect('runtime/energix.backup.sqlite3'); src.backup(dst); dst.close(); src.close()"
+  ```
+  To restore, stop the backend (`Ctrl+C`), replace `runtime/energix.sqlite3` (and clear any stale `-wal`/`-shm` files), and restart.
+- **Retraining & validating a campus-specific model:** Collect at least 90+ aligned hourly days of campus sub-meter + weather observations, train and evaluate strictly out-of-sample on a chronological split via `model/`, verify baseline improvement before updating `model/artifacts/`, and keep `model_applicable=0` until calibrated.
 
 See [docs/REALTIME_ARCHITECTURE.md](docs/REALTIME_ARCHITECTURE.md), [docs/REALTIME_API.md](docs/REALTIME_API.md), and [docs/REALTIME_VERIFICATION.md](docs/REALTIME_VERIFICATION.md) for full details and honest deployment boundaries.

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from realtime.time_utils import format_utc, utc_now
+from realtime.time_utils import format_utc, parse_utc_iso, utc_now
 
 SCHEMA_VERSION = 1
 
@@ -72,28 +72,30 @@ class RealtimeStorage:
         conn = sqlite3.connect(
             str(self.db_path),
             timeout=30.0,
-            isolation_level="IMMEDIATE" if write else None,
+            isolation_level=None,
             check_same_thread=False,
         )
         conn.row_factory = sqlite3.Row
         try:
+            conn.execute("PRAGMA busy_timeout = 10000;")
             conn.execute("PRAGMA foreign_keys = ON;")
-            conn.execute("PRAGMA busy_timeout = 5000;")
             if write:
-                conn.execute("PRAGMA journal_mode = WAL;")
                 conn.execute("PRAGMA synchronous = NORMAL;")
+                conn.execute("BEGIN IMMEDIATE;")
             yield conn
-            if write:
-                conn.commit()
+            if write and conn.in_transaction:
+                conn.execute("COMMIT;")
         except Exception:
-            if write:
-                conn.rollback()
+            if write and conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
 
     def initialize(self) -> None:
         """Create schema, indexes, schema version entry, and default trained buildings."""
+        with self._connect(write=False) as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
         with self._connect(write=True) as conn:
             conn.executescript(
                 """
@@ -514,9 +516,23 @@ class RealtimeStorage:
             ).fetchone()
         return dict(row) if row else None
 
-    def save_forecast_run(self, run: dict[str, Any], points: list[dict[str, Any]]) -> None:
-        """Persist a new immutable forecast run and its points atomically."""
+    def save_forecast_run(
+        self, run: dict[str, Any], points: list[dict[str, Any]], *, auto_version: bool = False
+    ) -> int:
+        """Persist a new immutable forecast run and its points inside one write lock."""
         with self._connect(write=True) as conn:
+            if auto_version:
+                row = conn.execute(
+                    """
+                    SELECT COALESCE(MAX(version), 0) + 1 AS next_ver
+                    FROM forecast_runs
+                    WHERE building_id = ? AND mode = ? AND forecast_origin_utc = ?;
+                    """,
+                    (run["building_id"], run["mode"], run["forecast_origin_utc"]),
+                ).fetchone()
+                assigned_version = int(row["next_ver"])
+            else:
+                assigned_version = int(run["version"])
             conn.execute(
                 """
                 INSERT INTO forecast_runs (
@@ -531,7 +547,7 @@ class RealtimeStorage:
                     run["run_id"],
                     run["building_id"],
                     run["mode"],
-                    int(run["version"]),
+                    assigned_version,
                     run["forecast_origin_utc"],
                     run["forecast_origin_local"],
                     run["target_date_local"],
@@ -567,6 +583,29 @@ class RealtimeStorage:
                     for pt in points
                 ],
             )
+        return assigned_version
+
+    def get_forecast_by_run_id(self, run_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+        """Fetch a specific immutable forecast run and its points by exact run_id."""
+        with self._connect() as conn:
+            run_row = conn.execute("SELECT * FROM forecast_runs WHERE run_id = ?;", (run_id,)).fetchone()
+            if run_row is None:
+                return None
+            pts = conn.execute(
+                """
+                SELECT fp.*, r.kwh AS actual_kwh
+                FROM forecast_points fp
+                LEFT JOIN readings r
+                  ON r.building_id = ?
+                 AND r.mode = ?
+                 AND r.timestamp_utc = fp.target_timestamp_utc
+                 AND r.is_latest = 1
+                WHERE fp.run_id = ?
+                ORDER BY fp.target_timestamp_utc ASC;
+                """,
+                (run_row["building_id"], run_row["mode"], run_id),
+            ).fetchall()
+        return dict(run_row), [dict(p) for p in pts]
 
     def get_latest_forecast(
         self, *, building_id: str, mode: str
@@ -670,31 +709,48 @@ class RealtimeStorage:
     # ------------------------------------------------------------------
     # Scheduler Idempotent State
     # ------------------------------------------------------------------
-    def claim_scheduler_run(self, *, building_id: str, mode: str, scheduled_origin_utc: str) -> bool:
-        """Atomically claim a scheduled origin run; return False if already claimed/completed."""
-        now_str = format_utc(utc_now())
+    def claim_scheduler_run(
+        self,
+        *,
+        building_id: str,
+        mode: str,
+        scheduled_origin_utc: str,
+        now_utc: Any | None = None,
+        stale_claim_seconds: int = 300,
+    ) -> bool:
+        """Atomically claim a scheduled origin run; recover stale 'claimed' locks after TTL."""
+        ref_now = now_utc or utc_now()
+        now_str = format_utc(ref_now)
         with self._connect(write=True) as conn:
             existing = conn.execute(
                 """
-                SELECT execution_status
+                SELECT execution_status, last_execution_utc
                 FROM scheduler_runs
                 WHERE building_id = ? AND mode = ? AND scheduled_origin_utc = ?;
                 """,
                 (building_id, mode, scheduled_origin_utc),
             ).fetchone()
             if existing is not None:
-                if existing["execution_status"] in {"claimed", "completed", "skipped"}:
+                status_val = str(existing["execution_status"])
+                if status_val in {"completed", "skipped"}:
                     return False
+                if status_val == "claimed":
+                    age = (ref_now - parse_utc_iso(str(existing["last_execution_utc"]))).total_seconds()
+                    if age < stale_claim_seconds:
+                        return False
+                    reclaim_note = "Reclaimed stale claimed run"
+                else:
+                    reclaim_note = None
                 conn.execute(
                     """
                     UPDATE scheduler_runs
                     SET execution_status = 'claimed',
                         attempt_count = attempt_count + 1,
                         last_execution_utc = ?,
-                        failure_reason = NULL
+                        failure_reason = ?
                     WHERE building_id = ? AND mode = ? AND scheduled_origin_utc = ?;
                     """,
-                    (now_str, building_id, mode, scheduled_origin_utc),
+                    (now_str, reclaim_note, building_id, mode, scheduled_origin_utc),
                 )
                 return True
 
@@ -708,6 +764,18 @@ class RealtimeStorage:
                 (building_id, mode, scheduled_origin_utc, now_str),
             )
             return True
+
+    def backup_to(self, destination_path: Path | str) -> Path:
+        """Create a consistent SQLite online backup (WAL-safe) at `destination_path`."""
+        dest = Path(destination_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as src:
+            dst = sqlite3.connect(str(dest))
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        return dest
 
     def finish_scheduler_run(
         self,

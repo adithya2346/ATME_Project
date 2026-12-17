@@ -60,7 +60,12 @@ def evaluate_due_forecasts(
             if storage.count_readings(building_id=bid, mode=mode, as_of_utc=origin_str) == 0:
                 continue
 
-            if not storage.claim_scheduler_run(building_id=bid, mode=mode, scheduled_origin_utc=origin_str):
+            if not storage.claim_scheduler_run(
+                building_id=bid,
+                mode=mode,
+                scheduled_origin_utc=origin_str,
+                now_utc=current_utc,
+            ):
                 continue
 
             trigger = trigger_latest if origin_utc == latest_origin else "catchup"

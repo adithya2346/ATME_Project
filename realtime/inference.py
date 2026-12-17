@@ -326,11 +326,6 @@ def generate_forecast_for_building(
     degraded = insufficient_warmup or missing_lags or used_fallback or has_proxy
     status = "degraded" if degraded else "completed"
 
-    version = storage.next_forecast_version(
-        building_id=building_id,
-        mode=mode,
-        forecast_origin_utc=resolved_origin_str,
-    )
     run_id = uuid.uuid4().hex
     generated_at_utc = format_utc(effective_now())
 
@@ -338,7 +333,7 @@ def generate_forecast_for_building(
         "run_id": run_id,
         "building_id": building_id,
         "mode": mode,
-        "version": version,
+        "version": 1,
         "forecast_origin_utc": resolved_origin_str,
         "forecast_origin_local": resolved_origin_local_str,
         "target_date_local": target_date.isoformat(),
@@ -369,7 +364,7 @@ def generate_forecast_for_building(
             }
         )
 
-    storage.save_forecast_run(run_record, points_records)
-    latest = storage.get_latest_forecast(building_id=building_id, mode=mode)
-    assert latest is not None
-    return {"run": latest[0], "points": latest[1], "cached": False}
+    storage.save_forecast_run(run_record, points_records, auto_version=True)
+    saved = storage.get_forecast_by_run_id(run_id)
+    assert saved is not None
+    return {"run": saved[0], "points": saved[1], "cached": False}
