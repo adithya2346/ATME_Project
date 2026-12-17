@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2026-12-17T13:54:03.980214+00:00",
+  "verified_datasets": [
+    {
+      "dataset_id": "uci_household_power_nilm",
+      "dataset_name": "Individual Household Electric Power Consumption (UCI ID 235) \u2014 1-Minute Submeter Stream",
+      "source_url": "https://archive.ics.uci.edu/static/public/235/individual+household+electric+power+consumption.zip",
+      "license": "CC BY 4.0 (UCI Machine Learning Repository)",
+      "citation": "Hebrail, G., & Berard, A. (2006). Individual Household Electric Power Consumption. UCI Machine Learning Repository. https://doi.org/10.24432/C58K54",
+      "status": "VERIFIED",
+      "local_processed_file": "data/processed/uci_household_1min.csv.gz",
+      "processed_sha256": "4b34cc4b6515d8b264651d6a41581e55107bb9dcc49a2e9e8e9ab7a8a1996d2c",
+      "raw_sha256": "4259c9d7ece5dbee9ab8d53682baac68d791c864f0f64a52b4043cb3b90894b7",
+      "sampling_interval_seconds": 60,
+      "sampling_frequency": "1min",
+      "house_count": 1,
+      "total_rows": 2075259,
+      "valid_submetered_rows": 2049280,
+      "missing_rows": 25979,
+      "date_range_utc": {
+        "start": "2006-12-16T16:24:00Z",
+        "end": "2010-11-26T20:02:00Z"
+      },
+      "aggregate_unit": "kW (converted to W via * 1000 and Wh/min via * 1000 / 60)",
+      "submeter_unit": "Wh/min (converted to mean W over interval via * 60)",
+      "submeters": {
+        "kitchen_submeter": {
+          "column": "Sub_metering_1",
+          "appliance_type_code": "kitchen_submeter",
+          "display_name": "Kitchen Circuit (Dishwasher / Oven / Microwave)",
+          "category": "kitchen_circuit",
+          "unit": "Wh/min",
+          "watts_conversion": "value * 60.0",
+          "on_threshold_watts": 120.0,
+          "applicable_domains": [
+            "residential"
+          ]
+        },
+        "laundry_submeter": {
+          "column": "Sub_metering_2",
+          "appliance_type_code": "laundry_submeter",
+          "display_name": "Laundry & Fridge Circuit (Washer / Dryer / Fridge / Light)",
+          "category": "laundry_circuit",
+          "unit": "Wh/min",
+          "watts_conversion": "value * 60.0",
+          "on_threshold_watts": 100.0,
+          "applicable_domains": [
+            "residential"
+          ]
+        },
+        "hvac_water_heater": {
+          "column": "Sub_metering_3",
+          "appliance_type_code": "hvac_water_heater",
+          "display_name": "Electric Water Heater & Air Conditioner",
+          "category": "hvac_water_heating",
+          "unit": "Wh/min",
+          "watts_conversion": "value * 60.0",
+          "on_threshold_watts": 150.0,
+          "applicable_domains": [
+            "residential"
+          ]
+        }
+      },
+      "residual_definition": "unallocated_residual_w = max(0.0, aggregate_w - (sub1_w + sub2_w + sub3_w))",
+      "known_limitations": [
+        "Single residential French household (Sceaux); cross-house NILM generalization is NOT claimed.",
+        "Ground truth represents three circuit-level submeters plus unallocated residual rather than single plug-level smart plugs.",
+        "Do not apply trained residential circuit disaggregation models to industrial, commercial, or >60s hourly data."
+      ]
+    }
+  ],
+  "blocked_datasets": [
+    {
+      "dataset_id": "uk_dale",
+      "dataset_name": "UK Domestic Appliance-Level Electricity (UK-DALE)",
+      "source_url": "https://data.ceda.ac.uk/bdc/ukdale",
+      "license": "CC BY 4.0 (requires CEDA Archive registration/login)",
+      "status": "BLOCKED",
+      "access_probe_result": "HTTP 401 Unauthorized on README API endpoint and redirect to CEDA EDC login portal (https://data.ceda.ac.uk/edc) on archive zip endpoints.",
+      "scope_impact": "Cross-house UK-DALE generalization and appliance-level plug labels (kettle, fridge-only, TV, desktop PC) cannot be trained or claimed."
+    },
+    {
+      "dataset_id": "redd",
+      "dataset_name": "Reference Energy Disaggregation Data Set (REDD)",
+      "source_url": "http://redd.csail.mit.edu/",
+      "license": "MIT REDD academic license (requires credentials / archive mirror)",
+      "status": "BLOCKED",
+      "access_probe_result": "http://redd.csail.mit.edu/ timed out; Zenodo direct mirror returned HTTP 403 Forbidden.",
+      "scope_impact": "Cross-house US REDD generalization cannot be trained or claimed."
+    },
+    {
+      "dataset_id": "refit",
+      "dataset_name": "REFIT: Electrical Load Measurements (Cleaned)",
+      "source_url": "https://zenodo.org/records/5063428",
+      "secondary_url": "https://pureportal.strath.ac.uk/en/datasets/refit-electrical-load-measurements-cleaned/",
+      "license": "CC BY 4.0",
+      "status": "BLOCKED",
+      "access_probe_result": "Strathclyde PurePortal returned HTTP 403 Forbidden; Zenodo record 5063428 metadata resolved (CC BY 4.0) but CSV archive transfers stalled at 0 bytes after TLS renegotiation (curl exit 28 Operation timed out after 45009 ms).",
+      "manual_import_supported": true,
+      "manual_import_instructions": "Download CLEAN_House1.csv, CLEAN_House2.csv, CLEAN_House3.csv manually from https://zenodo.org/records/5063428 into data/external/refit/ and invoke nilm.refit.",
+      "scope_impact": "20-house UK REFIT individual-appliance cross-home evaluation awaits manual archive placement."
+    }
+  ]
+}

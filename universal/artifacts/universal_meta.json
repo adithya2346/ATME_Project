@@ -1,0 +1,63 @@
+{
+  "model_id": "universal_lgbm_scale_norm_v1",
+  "trained_at_utc": "2026-12-17T12:56:02.718883+00:00",
+  "best_iteration": 89,
+  "feature_columns": [
+    "domain_code",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "weekend",
+    "month_sin",
+    "month_cos",
+    "log1p_scale",
+    "lag_24_norm",
+    "lag_48_norm",
+    "lag_72_norm",
+    "lag_168_norm",
+    "lag_336_norm",
+    "mean_24_norm",
+    "std_24_norm",
+    "mean_72_norm",
+    "std_168_norm",
+    "temp_lag_24",
+    "temp_diff_24",
+    "log1p_area"
+  ],
+  "domain_code_map": {
+    "Residential": 0,
+    "Commercial": 1,
+    "Education": 2,
+    "Industrial": 3,
+    "Unknown": -1
+  },
+  "min_warmup_hours": 192,
+  "min_scale_kwh": 0.25,
+  "seen_train_rows": 683191,
+  "seen_val_rows": 135630,
+  "seen_test_rows": 135682,
+  "unseen_test_rows": 82651,
+  "unseen_building_ids": [
+    "Lamb_education_Mae",
+    "Lamb_education_Sara",
+    "Lamb_education_Willetta",
+    "Lamb_industrial_Willard",
+    "Moose_education_Ricardo",
+    "Rat_retail_Jeffrey",
+    "Rat_warehouse_Doretta",
+    "Rat_warehouse_Eloisa",
+    "Robin_lodging_Elmer",
+    "Robin_lodging_Janie",
+    "Robin_lodging_Oliva",
+    "Robin_lodging_Renea",
+    "Robin_public_Cami",
+    "Wolf_retail_Harriett",
+    "Wolf_retail_Marcella",
+    "Wolf_retail_Toshia"
+  ],
+  "artifact_sha256": {
+    "universal_lgbm.txt": "16298f7315b2208d5f6883971ccd483419b2473c142d6f02c516f30dd8ebcc1e",
+    "universal_ridge.joblib": "8a7b622d4384c3077bf4c3b9d4969ed3a5cc0772a0a1624916ce380d612c8898"
+  }
+}

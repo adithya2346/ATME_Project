@@ -1,0 +1,50 @@
+{
+  "generated_at_utc": "2026-12-17T12:51:39.259199+00:00",
+  "output_file": "data\\processed\\canonical_hourly.csv.gz",
+  "total_rows": 1271429,
+  "total_buildings": 72,
+  "buildings_by_domain": {
+    "Commercial": 25,
+    "Education": 15,
+    "Industrial": 16,
+    "Residential": 16
+  },
+  "rows_by_domain": {
+    "Commercial": 438230,
+    "Education": 263160,
+    "Industrial": 267826,
+    "Residential": 297323
+  },
+  "datasets": [
+    {
+      "dataset_id": "uci_household_power",
+      "raw_1min_rows": 2075259,
+      "raw_1min_missing_rows": 25979,
+      "hourly_rows": 34589,
+      "hourly_observed": 34157,
+      "hourly_imputed_causal": 6,
+      "hourly_missing": 426
+    },
+    {
+      "dataset_id": "bdg2_multisite",
+      "buildings_selected": 70,
+      "category_counts": {
+        "Commercial": 25,
+        "Education": 15,
+        "Industrial": 15,
+        "Residential": 15
+      },
+      "hourly_rows": 1228080,
+      "hourly_imputed_causal": 203,
+      "hourly_missing": 4464,
+      "weather_coverage": 0.9976
+    },
+    {
+      "dataset_id": "uci_steel_industry",
+      "raw_15min_rows": 35040,
+      "hourly_rows": 8760,
+      "duplicates_resolved": 0,
+      "hourly_missing": 0
+    }
+  ]
+}

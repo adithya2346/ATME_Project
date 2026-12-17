@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: energix-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-energix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-energix_dev_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-energix}
+    ports:
+      - "5432:5432"
+    volumes:
+      - energix_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-energix} -d ${POSTGRES_DB:-energix}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  energix_pgdata:

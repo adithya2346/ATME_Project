@@ -8,17 +8,10 @@ world:
 * Member 1's read-only local artifacts (``data/clean.csv``,
   ``data/forecast.csv``, ``data/metrics.json``, ``data/source.json`` and
   ``model/artifacts/evaluation.json``).
-* Clearly labelled sample data shipped inside ``dashboard/sample_data``.
 
 It never trains models, never fabricates metrics, recommendations or savings,
-and never re-implements the business logic owned by Members 1 and 2.
-
-Fallback hierarchy (highest priority first):
-
-1. Verified backend API data.
-2. Local forecast data from ``data/forecast.csv``.
-3. Local historical data from ``data/clean.csv``.
-4. Clearly labelled ``SAMPLE`` data.
+and never falls back to fake sample arrays. When real backend and local verified
+artifacts are absent, it surfaces an honest ``DATA UNAVAILABLE`` state.
 """
 
 from __future__ import annotations
@@ -46,9 +39,6 @@ METRICS_JSON = DATA_DIR / "metrics.json"
 SOURCE_JSON = DATA_DIR / "source.json"
 EVALUATION_JSON = REPO_ROOT / "model" / "artifacts" / "evaluation.json"
 
-SAMPLE_DIR = DASHBOARD_DIR / "sample_data"
-SAMPLE_FORECAST_CSV = SAMPLE_DIR / "forecast_sample.csv"
-
 # The API base URL is configurable so the dashboard can point at a different
 # host without a code change. Defaults to the verified local backend.
 API_BASE_URL = os.environ.get("ENERGIX_API_BASE_URL", "http://127.0.0.1:8000")
@@ -57,7 +47,7 @@ REQUEST_TIMEOUT = float(os.environ.get("ENERGIX_API_TIMEOUT", "10"))
 # Data-source status labels used for the authenticity badges.
 DATA_SOURCE_REAL = "real"
 DATA_SOURCE_OFFLINE = "offline"
-DATA_SOURCE_SAMPLE = "sample"
+DATA_SOURCE_UNAVAILABLE = "unavailable"
 DATA_SOURCE_UNKNOWN = "unknown"
 
 # ---------------------------------------------------------------------------
@@ -155,8 +145,8 @@ def data_source_label(source: str) -> str:
     return {
         DATA_SOURCE_REAL: "REAL",
         DATA_SOURCE_OFFLINE: "OFFLINE",
-        DATA_SOURCE_SAMPLE: "SAMPLE",
-    }.get(source, "UNKNOWN")
+        DATA_SOURCE_UNAVAILABLE: "DATA UNAVAILABLE",
+    }.get(source, "DATA UNAVAILABLE")
 
 
 def compute_error_reduction(mape: float | None, baseline_mape: float | None) -> float | None:
@@ -255,17 +245,6 @@ def _local_building_ids() -> list[str]:
     return sorted(ids)
 
 
-def _sample_building_ids() -> list[str]:
-    """Collect sorted unique building IDs from the local sample forecast file."""
-    if not SAMPLE_FORECAST_CSV.exists():
-        return []
-    try:
-        df = pd.read_csv(SAMPLE_FORECAST_CSV, usecols=["building_id"])
-    except (OSError, ValueError, pd.errors.EmptyDataError, pd.errors.ParserError):
-        return []
-    return sorted({b for b in df["building_id"].astype(str).str.strip() if b and b.lower() != "nan"})
-
-
 def _parse_forecast_records(payload: object) -> tuple[pd.DataFrame | None, list[str]]:
     """Validate and convert a ``/forecast`` JSON payload into a typed DataFrame.
 
@@ -348,23 +327,6 @@ def _load_local_forecast(building_id: str) -> tuple[pd.DataFrame | None, list[st
     return _parse_forecast_records(records)
 
 
-def _load_sample_forecast(building_id: str) -> tuple[pd.DataFrame | None, list[str]]:
-    """Read the clearly labelled sample forecast file as a last resort."""
-    if not SAMPLE_FORECAST_CSV.exists():
-        return None, []
-    try:
-        raw = pd.read_csv(SAMPLE_FORECAST_CSV)
-    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
-        raise DashboardDataError(f"Failed to read sample forecast data: {exc}") from exc
-
-    subset = raw[raw["building_id"].astype(str).str.strip() == building_id]
-    records = subset[FORECAST_COLUMNS].to_dict(orient="records")
-    df, warnings = _parse_forecast_records(records)
-    if df is not None:
-        warnings = ["Using SAMPLE forecast data for illustration only."] + warnings
-    return df, warnings
-
-
 def _load_local_metrics() -> MetricsResult | None:
     """Build a MetricsResult from local Member 1/Member 2 artifacts, if present."""
     source_meta = _read_source_meta()
@@ -444,21 +406,11 @@ def get_buildings() -> BuildingsResult:
         warnings.append("Using local dataset building IDs because the backend is unavailable.")
         return BuildingsResult(buildings=local_ids, data_source=DATA_SOURCE_OFFLINE, warnings=warnings)
 
-    sample_ids = _sample_building_ids()
-    if sample_ids:
-        warnings.append("Using SAMPLE building IDs.")
-        return BuildingsResult(
-            buildings=sample_ids,
-            data_source=DATA_SOURCE_SAMPLE,
-            warnings=warnings,
-            error=error,
-        )
-
     return BuildingsResult(
         buildings=[],
-        data_source=DATA_SOURCE_UNKNOWN,
+        data_source=DATA_SOURCE_UNAVAILABLE,
         warnings=warnings,
-        error=error or "No buildings are available from the backend or local data.",
+        error=error or "No verified buildings are available from the backend or local data.",
     )
 
 
@@ -493,24 +445,10 @@ def get_forecast(building_id: str) -> ForecastResult:
             warnings=warnings + local_warnings,
         )
 
-    # Last resort: clearly labelled sample data.
-    try:
-        sample_df, sample_warnings = _load_sample_forecast(building_id)
-    except DashboardDataError as exc:
-        sample_df, sample_warnings = None, [str(exc)]
-
-    if sample_df is not None and not sample_df.empty:
-        return ForecastResult(
-            df=sample_df,
-            data_source=DATA_SOURCE_SAMPLE,
-            warnings=warnings + local_warnings + sample_warnings,
-            error=error,
-        )
-
     return ForecastResult(
-        data_source=DATA_SOURCE_UNKNOWN,
-        warnings=warnings + local_warnings + sample_warnings,
-        error=error or f"No forecast data is available for '{building_id}'.",
+        data_source=DATA_SOURCE_UNAVAILABLE,
+        warnings=warnings + local_warnings,
+        error=error or f"No verified forecast data is available for '{building_id}'.",
     )
 
 
@@ -653,3 +591,133 @@ def summarize_next_24h(future_df: pd.DataFrame) -> dict:
     summary["peak_timestamp"] = valid.loc[peak_idx, "timestamp"]
     summary["count"] = int(len(valid))
     return summary
+
+
+# ---------------------------------------------------------------------------
+# Real-time & Simulation Replay API helpers (Mode B and Mode C)
+# ---------------------------------------------------------------------------
+
+
+def _api_post(
+    path: str,
+    payload: dict | None = None,
+    *,
+    api_key: str | None = None,
+) -> tuple[object | None, str | None]:
+    """Perform a POST JSON request against the backend with optional X-API-Key."""
+    url = API_BASE_URL.rstrip("/") + path
+    headers = {"Content-Type": "application/json"}
+    if api_key and api_key.strip():
+        headers["X-API-Key"] = api_key.strip()
+    try:
+        response = requests.post(
+            url,
+            json=payload if payload is not None else {},
+            headers=headers,
+            timeout=max(REQUEST_TIMEOUT, 15.0),
+        )
+    except requests.exceptions.Timeout:
+        return None, f"POST {url} timed out."
+    except requests.exceptions.ConnectionError:
+        return None, f"Could not connect to the backend at {API_BASE_URL}."
+    except requests.exceptions.RequestException as exc:  # pragma: no cover - defensive
+        return None, f"POST {url} failed: {exc}"
+
+    if response.status_code >= 400:
+        return None, f"Backend returned HTTP {response.status_code}: {_extract_detail(response)}"
+    try:
+        return response.json(), None
+    except ValueError:
+        return None, "Backend returned an invalid JSON response."
+
+
+def get_system_status(mode: str = "live") -> tuple[dict | None, str | None]:
+    """Fetch `/status?mode=...` without any silent sample fallback."""
+    payload, _, error = _api_get("/status", params={"mode": mode})
+    if error:
+        return None, error
+    if not isinstance(payload, dict):
+        return None, "Invalid /status response payload."
+    return payload, None
+
+
+def get_latest_readings_api(
+    building_id: str, mode: str = "live", limit: int = 168
+) -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get(
+        "/readings/latest", params={"building_id": building_id, "mode": mode, "limit": limit}
+    )
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /readings/latest response.")
+
+
+def get_latest_forecast_api(building_id: str, mode: str = "live") -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get("/forecast/latest", params={"building_id": building_id, "mode": mode})
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /forecast/latest response.")
+
+
+def get_forecast_history_api(
+    building_id: str, mode: str = "live", limit: int = 20
+) -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get(
+        "/forecast/history", params={"building_id": building_id, "mode": mode, "limit": limit}
+    )
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /forecast/history response.")
+
+
+def get_rolling_metrics_api(
+    mode: str = "replay", building_id: str | None = None
+) -> tuple[dict | None, str | None]:
+    params: dict[str, object] = {"mode": mode}
+    if building_id:
+        params["building_id"] = building_id
+    payload, _, error = _api_get("/metrics/rolling", params=params)
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /metrics/rolling response.")
+
+
+def get_dynamic_recommendations_api(
+    building_id: str, mode: str = "live"
+) -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get(
+        "/recommendations/latest", params={"building_id": building_id, "mode": mode}
+    )
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /recommendations/latest response.")
+
+
+def get_replay_status_api() -> tuple[dict | None, str | None]:
+    payload, _, error = _api_get("/replay/status")
+    if error:
+        return None, error
+    return (payload if isinstance(payload, dict) else None), (None if isinstance(payload, dict) else "Invalid /replay/status response.")
+
+
+def post_replay_action(
+    action: str, payload: dict | None = None, *, api_key: str | None = None
+) -> tuple[dict | None, str | None]:
+    if action not in {"start", "pause", "resume", "step", "reset"}:
+        return None, f"Unsupported replay action '{action}'."
+    data, error = _api_post(f"/replay/{action}", payload=payload, api_key=api_key)
+    if error:
+        return None, error
+    return (data if isinstance(data, dict) else None), (None if isinstance(data, dict) else "Invalid replay response.")
+
+
+def post_forecast_run_api(
+    building_id: str | None, mode: str, *, api_key: str | None = None
+) -> tuple[dict | None, str | None]:
+    body: dict[str, object] = {"mode": mode}
+    if building_id:
+        body["building_id"] = building_id
+    data, error = _api_post("/forecast/run", payload=body, api_key=api_key)
+    if error:
+        return None, error
+    return (data if isinstance(data, dict) else None), (None if isinstance(data, dict) else "Invalid /forecast/run response.")

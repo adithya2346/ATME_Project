@@ -142,4 +142,10 @@ or the root `requirements.txt`.
 - **FastAPI + Uvicorn** for the backend (Member 2).
 - **Streamlit + Plotly + pandas + requests** for the dashboard (Member 3).
 - **pytest** for tests (`model/tests/`, `tests/`, `dashboard/tests/`).
-- No database, no GPU, no paid API or external AI service is required.
+- Historical read-only endpoints require no database (`data/*.csv` & `data/*.json`). Dynamic ingestion and simulation replay use Python standard-library **SQLite (WAL mode)** at `runtime/energix.sqlite3` without external brokers (no Redis, Celery, or Docker required).
+
+---
+
+## 8. Real-time & simulation replay extension
+
+The integrated architecture extends `/buildings`, `/forecast`, `/metrics`, and `/recommendations` with a modular `realtime/` package and three isolated UI modes (`HISTORICAL`, `SIMULATION REPLAY`, `LIVE`). See [docs/REALTIME_ARCHITECTURE.md](REALTIME_ARCHITECTURE.md) and [docs/REALTIME_API.md](REALTIME_API.md) for SQLite schemas, `X-API-Key` security, `BDG2-CST`/UTC timezone semantics, `23:05` scheduling, and rolling out-of-sample evaluation.

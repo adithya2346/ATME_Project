@@ -16,6 +16,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import data_access as da
+import realtime_views as rv
 
 # ---------------------------------------------------------------------------
 # Page configuration and styling
@@ -42,8 +43,10 @@ st.markdown(
       .exai-card {
           border: 1px solid #e5e7eb; border-radius: 0.6rem;
           padding: 0.9rem 1.1rem; margin-bottom: 0.7rem; background: #ffffff;
+          color: #1f2937;
       }
       .exai-card h4 {margin: 0 0 0.35rem 0; color: #111827;}
+      .exai-card p {color: #374151;}
       .exai-kpi {font-size: 1.9rem; font-weight: 700; color: #111827;}
       .exai-kpi-label {font-size: 0.85rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.03em;}
       .exai-foot {font-size: 0.85rem; color: #4b5563; line-height: 1.5rem;}
@@ -131,8 +134,8 @@ def render_header(buildings_result: da.BuildingsResult, metrics_result: da.Metri
     source_tone = {
         da.DATA_SOURCE_REAL: "real",
         da.DATA_SOURCE_OFFLINE: "offline",
-        da.DATA_SOURCE_SAMPLE: "sample",
-    }.get(buildings_result.data_source, "neutral")
+        da.DATA_SOURCE_UNAVAILABLE: "unverified",
+    }.get(buildings_result.data_source, "unverified")
 
     training_status = (metrics_result.training_status or da.DATA_SOURCE_UNKNOWN).upper()
     if metrics_result.verified:
@@ -144,6 +147,7 @@ def render_header(buildings_result: da.BuildingsResult, metrics_result: da.Metri
 
     _badges_row(
         [
+            _badge("MODE", "HISTORICAL DATA", "info"),
             _badge("DATA SOURCE", da.data_source_label(buildings_result.data_source), source_tone),
             _badge("TRAINING", training_status, "info"),
             metrics_badge,
@@ -370,7 +374,23 @@ def render_footer(buildings_result: da.BuildingsResult, forecast_result: da.Fore
 
 
 def main() -> None:
-    """Assemble the dashboard."""
+    """Assemble the dashboard across Historical, Simulation Replay, and Live modes."""
+    with st.sidebar:
+        st.markdown("### Operating Mode")
+        mode_choice = st.radio(
+            "Select mode",
+            ["HISTORICAL", "SIMULATION REPLAY", "LIVE"],
+            index=0,
+            label_visibility="collapsed",
+        )
+
+    if mode_choice == "SIMULATION REPLAY":
+        rv.render_realtime_or_replay_mode("replay")
+        return
+    if mode_choice == "LIVE":
+        rv.render_realtime_or_replay_mode("live")
+        return
+
     buildings_result = load_buildings()
 
     if not buildings_result.buildings:
@@ -398,8 +418,14 @@ def main() -> None:
 
     render_header(buildings_result, metrics_result)
 
-    if buildings_result.data_source == da.DATA_SOURCE_SAMPLE or forecast_result.data_source == da.DATA_SOURCE_SAMPLE:
-        st.warning("SAMPLE DATA in use — values are illustrative only and not real measurements.")
+    if (
+        buildings_result.data_source == da.DATA_SOURCE_UNAVAILABLE
+        or forecast_result.data_source == da.DATA_SOURCE_UNAVAILABLE
+    ):
+        st.error(
+            "DATA UNAVAILABLE — Backend and verified local dataset artifacts are missing. "
+            "Start FastAPI (`python -m uvicorn api.main:app --port 8000`) or regenerate verified outputs with `python -m model.run`."
+        )
     elif buildings_result.data_source == da.DATA_SOURCE_OFFLINE or forecast_result.data_source == da.DATA_SOURCE_OFFLINE:
         st.info("Backend unavailable — showing verified local dataset artifacts in OFFLINE mode.")
 

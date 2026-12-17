@@ -1,0 +1,95 @@
+{
+  "generated_at_utc": "2026-12-17T12:56:16.561307+00:00",
+  "industrial_facilities": 16,
+  "test_rows": 36448,
+  "industrial_specific_model": {
+    "rows": 36448,
+    "mae": 9.4528,
+    "rmse": 22.7016,
+    "wape": 12.839,
+    "smape": 38.291,
+    "mape_pos": 23.552,
+    "zero_actual_rows": 0,
+    "mase": 0.6506
+  },
+  "universal_global_model": {
+    "rows": 36448,
+    "mae": 9.8474,
+    "rmse": 23.0634,
+    "wape": 13.374,
+    "smape": 39.897,
+    "mape_pos": 26.126,
+    "zero_actual_rows": 0,
+    "mase": 0.6778
+  },
+  "baseline_prev_week": {
+    "rows": 36448,
+    "mae": 14.5287,
+    "rmse": 35.3458,
+    "wape": 19.732,
+    "smape": 19.33,
+    "mape_pos": 30.086,
+    "zero_actual_rows": 0,
+    "mase": 1.0
+  },
+  "uci_steel_analytics": {
+    "building_id": "UCI_Industrial_SteelPlant",
+    "energy_vs_power_note": "Distinguishes integrated interval energy (kWh) from interval-average demand (kW). Instantaneous sub-second peak demand is not measured.",
+    "shift_breakdown": {
+      "Day_Shift_08_16": {
+        "hours": 2920,
+        "total_kwh": 570598.76,
+        "mean_hourly_kwh": 195.41,
+        "peak_hourly_avg_kw": 564.3
+      },
+      "Evening_Shift_16_24": {
+        "hours": 2920,
+        "total_kwh": 331334.12,
+        "mean_hourly_kwh": 113.47,
+        "peak_hourly_avg_kw": 509.55
+      },
+      "Night_Shift_00_08": {
+        "hours": 2920,
+        "total_kwh": 57703.83,
+        "mean_hourly_kwh": 19.76,
+        "peak_hourly_avg_kw": 361.8
+      }
+    },
+    "load_summary": {
+      "baseload_p10_kwh": 11.63,
+      "mean_kwh": 109.55,
+      "peak_interval_avg_kw": 564.3,
+      "total_energy_kwh": 959636.71,
+      "baseload_to_mean_ratio": 0.106
+    },
+    "operating_regimes": {
+      "Light_Load": {
+        "intervals_15m": 18072,
+        "total_kwh": 155892.81,
+        "mean_15m_kwh": 8.63,
+        "implied_mean_kw": 34.5
+      },
+      "Maximum_Load": {
+        "intervals_15m": 7272,
+        "total_kwh": 430977.36,
+        "mean_15m_kwh": 59.27,
+        "implied_mean_kw": 237.06
+      },
+      "Medium_Load": {
+        "intervals_15m": 9696,
+        "total_kwh": 372766.54,
+        "mean_15m_kwh": 38.45,
+        "implied_mean_kw": 153.78
+      }
+    },
+    "reactive_power_summary": {
+      "mean_lagging_kvarh_per_15m": 13.035,
+      "mean_leading_kvarh_per_15m": 3.871,
+      "mean_lagging_power_factor_pct": 80.58
+    },
+    "production_intensity_status": "QUALITATIVE_REGIME_ONLY (Load_Type Light/Medium/Maximum available; tonnage unavailable)",
+    "advisory_notice": "Industrial forecasts, shift usage analytics, and idle-load observations are strictly advisory decision support. Never connect automated shutoff or equipment control without an independently safety-certified industrial control system."
+  },
+  "artifact_sha256": "503c808f9fafc3dcaee9f90dc87e8ad292b983cc1fdc89ad3cca85be84989b23",
+  "advisory_notice": "Industrial forecasts, shift usage analytics, and idle-load observations are strictly advisory decision support. Never connect automated shutoff or equipment control without an independently safety-certified industrial control system."
+}

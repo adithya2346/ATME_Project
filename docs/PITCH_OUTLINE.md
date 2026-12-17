@@ -93,11 +93,11 @@
 **Headline:** One screen from data to decision.
 
 **Bullet points**
-- **Dashboard demo:** building selector, next-24-hour KPIs, historical vs predicted chart, hourly forecast with peak hour, verified model performance, recommendation cards.
-- **Architecture:** BDG2 → cleaning → LightGBM → FastAPI → Streamlit + Plotly, with a local offline fallback.
+- **Dashboard demo:** 3-mode switcher (**HISTORICAL DATA**, **SIMULATION REPLAY**, **LIVE**), building selector, next-24-hour KPIs, historical/live consumption charts, rolling out-of-sample accuracy, recommendation cards.
+- **Architecture:** BDG2 / Live `POST /readings` → SQLite WAL persistence → LightGBM → FastAPI + scheduler → Streamlit + Plotly, with local offline fallback in Historical mode.
 - **Potential operations use:** HVAC scheduling, load shifting, maintenance triage, sustainability reporting.
-- **Limitations:** historical external-site data, no live weather, no occupancy signal, no measured savings, no uncertainty intervals.
-- **Future scope:** validate on local campus meter data, add origin-available weather forecasts, add probabilistic (interval) forecasts, and measure savings independently.
+- **Limitations:** BDG2 external-site training, no physical campus sub-meter feed connected yet, no live weather forecast feed, illustrative savings rather than measured savings, no uncertainty intervals.
+- **Future scope:** connect physical campus meters via `POST /readings`, retrain & validate on campus meter + local weather history, add probabilistic (interval) forecasts, and measure post-deployment savings independently.
 
 **Visual suggestion**
 - Screenshot of the running dashboard with the authenticity badges visible.

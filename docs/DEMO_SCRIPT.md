@@ -2,20 +2,15 @@
 
 **Presenter:** Member 3
 **Setup before the demo**
-1. Start the backend in a separate terminal:
+1. Configure an API key if demonstrating Simulation Replay controls or Live ingestion, then launch with one command:
 
-   ```bash
-   python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+   ```powershell
+   $env:ENERGIX_API_KEY = "demo-key"
+   .\start_app.ps1
    ```
+   *(Or start `uvicorn api.main:app` on port `8000` and `streamlit run dashboard/app.py` on port `8501` separately.)*
 
-2. Start the dashboard:
-
-   ```bash
-   streamlit run dashboard/app.py
-   ```
-
-3. Confirm the header badges read **DATA SOURCE: REAL** and **METRICS: VERIFIED** before you begin.
-   If the backend is down, the badges read **OFFLINE** and the script's offline note applies.
+2. In **HISTORICAL** mode, confirm header badges read **MODE: HISTORICAL DATA**, **DATA SOURCE: REAL**, and **METRICS: VERIFIED** before you begin. If the backend is down, Historical mode falls back to **OFFLINE**.
 
 ---
 
@@ -90,9 +85,10 @@
 > own campus and not live. We label it clearly as historical external-site data.
 
 **Is this real-time forecasting?**
-> No. The model forecasts the next 24 hours from a fixed historical origin — **2018-01-01**.
-> It demonstrates the method; deploying it live would require connecting a live meter feed and
-> origin-available weather.
+> The platform supports **three operating modes**:
+> 1. **HISTORICAL DATA** serves the verified static benchmark forecasting **2018-01-01** from origin **2017-12-31 23:00**.
+> 2. **SIMULATION REPLAY** streams December 2017 BDG2 readings through our SQLite WAL persistence and LightGBM inference engine (`evaluation_model.txt`, cutoff `2017-12-01`) for day-by-day out-of-sample replay and rolling accuracy tracking.
+> 3. **LIVE** accepts authenticated (`X-API-Key`) hourly meter readings via `POST /readings` or CSV, tracks data freshness/staleness, runs a `23:05` day-ahead scheduler, and clearly displays **LIVE MODE — AWAITING METER DATA** or explicit test-source labels until real physical sub-meters are connected.
 
 **How accurate is the model?**
 > Model MAPE is **9.673%** versus a weekly seasonal baseline of **11.887%**, evaluated on an

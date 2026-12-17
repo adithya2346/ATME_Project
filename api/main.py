@@ -6,7 +6,8 @@ import logging
 import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -16,13 +17,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from api.realtime_routes import (
+    get_runtime_services,
+    router as realtime_router,
+    shutdown_runtime_services,
+)
+from api.v1_routes import v1_router
+from api.nilm_routes import nilm_router
+from realtime.scheduler import DayAheadScheduler
 from recommend import config as recommend_config
 from recommend.engine import RecommendationDataError, generate_recommendations
 
 logger = logging.getLogger(__name__)
-
-# Clearly labelled sample building data until Member 1 provides actual dataset outputs.
-SAMPLE_BUILDINGS: list[str] = ["B1", "B2", "B3", "B4", "B5"]
 
 FORECAST_CSV_PATH: Path = Path("data/forecast.csv")
 CLEAN_CSV_PATH: Path = Path("data/clean.csv")
@@ -30,41 +36,15 @@ REQUIRED_FORECAST_COLUMNS = {"timestamp", "building_id", "actual_kwh", "predicte
 METRICS_JSON_PATH: Path = Path("data/metrics.json")
 SOURCE_JSON_PATH: Path = Path("data/source.json")
 REQUIRED_METRICS_FIELDS = ("mape", "baseline_mape")
-ALLOW_SAMPLE_MODE: bool = os.getenv("ENERGIX_ALLOW_SAMPLE", "").strip().lower() in {"1", "true", "yes"}
 DEFAULT_CORS_ORIGINS: list[str] = [
     "http://localhost:8501",
     "http://127.0.0.1:8501",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
 ]
 _T = TypeVar("_T")
-
-# Clearly labelled internal sample forecast data used when data/forecast.csv is absent.
-# Includes historical records (with actual_kwh) and future records (actual_kwh = None).
-SAMPLE_FORECAST_DATA: dict[str, list[dict[str, object]]] = {
-    "B1": [
-        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 28.4, "predicted_kwh": 27.9},
-        {"timestamp": "2026-12-17T09:00:00", "actual_kwh": 31.0, "predicted_kwh": 30.5},
-        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 32.5},
-        {"timestamp": "2026-12-18T11:00:00", "actual_kwh": None, "predicted_kwh": 34.1},
-    ],
-    "B2": [
-        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 41.2, "predicted_kwh": 40.8},
-        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 43.0},
-    ],
-    "B3": [
-        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 19.5, "predicted_kwh": 20.1},
-        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 21.4},
-    ],
-    "B4": [
-        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 52.0, "predicted_kwh": 51.3},
-        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 54.6},
-    ],
-    "B5": [
-        {"timestamp": "2026-12-17T08:00:00", "actual_kwh": 24.7, "predicted_kwh": 25.0},
-        {"timestamp": "2026-12-18T10:00:00", "actual_kwh": None, "predicted_kwh": 26.2},
-    ],
-}
 
 
 class RootStatusResponse(BaseModel):
@@ -165,7 +145,7 @@ class ErrorResponse(BaseModel):
 
 
 def _configured_cors_origins() -> list[str]:
-    raw = os.getenv("ENERGIX_CORS_ORIGINS", "")
+    raw = os.getenv("ENERGIX_ALLOWED_ORIGINS") or os.getenv("ENERGIX_CORS_ORIGINS", "")
     if raw.strip():
         origins = [item.strip() for item in raw.split(",") if item.strip()]
         if origins:
@@ -173,10 +153,29 @@ def _configured_cors_origins() -> list[str]:
     return list(DEFAULT_CORS_ORIGINS)
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Initialize operational PostgreSQL storage (or isolated SQLite fixture) & manage scheduler/replay."""
+    scheduler: DayAheadScheduler | None = None
+    try:
+        cfg, storage, _ = get_runtime_services()
+        scheduler = DayAheadScheduler(storage, cfg)  # type: ignore[arg-type]
+        scheduler.start()
+    except Exception as exc:
+        logger.warning("Realtime operational storage initialization skipped/degraded at startup: %s", exc)
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            scheduler.stop()
+        shutdown_runtime_services()
+
+
 app = FastAPI(
     title="ENERGIX AI API",
     description="AI-Based Energy Consumption Forecasting and Optimization Platform (API + Recommendations).",
-    version="0.1.0",
+    version="0.2.0",
+    lifespan=lifespan,
 )
 
 # Restrict CORS to configured local development origins by default (no wildcard '*').
@@ -184,9 +183,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_configured_cors_origins(),
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+app.include_router(realtime_router)
+app.include_router(v1_router)
+app.include_router(nilm_router)
 
 
 @app.exception_handler(HTTPException)
@@ -244,7 +247,7 @@ def _require_verified_source(
         )
 
     mode = str(payload.get("mode", "")).strip()
-    if mode not in {"real", "synthetic", "sample"}:
+    if mode not in {"real", "synthetic"}:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Source metadata '{source_path}' has invalid mode '{mode}'.",
@@ -351,7 +354,7 @@ def _load_buildings_from_csvs(clean_path: Path, forecast_path: Path) -> list[str
     },
 )
 def get_buildings(response: Response) -> BuildingsResponse:
-    """Return dynamic building IDs from Member 1 outputs, or opt-in sample data."""
+    """Return verified building IDs from dataset artifacts; never falls back to fake sample data."""
     get_buildings_handler_guard()
     clean_path = recommend_config.CLEAN_CSV_PATH
     forecast_path = FORECAST_CSV_PATH
@@ -386,22 +389,9 @@ def get_buildings(response: Response) -> BuildingsResponse:
         response.headers["X-Metrics-Verified"] = "true"
         return BuildingsResponse(buildings=buildings, data_source=mode)
 
-    if not ALLOW_SAMPLE_MODE:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Verified dataset metadata 'data/source.json' is missing and sample mode is disabled.",
-        )
-
-    if not SAMPLE_BUILDINGS:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No buildings available.",
-        )
-    response.headers["X-Data-Mode"] = "sample"
-    response.headers["X-Metrics-Verified"] = "false"
-    return BuildingsResponse(
-        buildings=SAMPLE_BUILDINGS,
-        data_source="sample",
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Verified dataset metadata 'data/source.json' is missing; sample fallback is disabled.",
     )
 
 
@@ -520,8 +510,7 @@ def get_forecast(
 ) -> list[ForecastPoint]:
     """Return actual and predicted energy consumption for the requested building.
 
-    Reads from ``data/forecast.csv`` when present; falls back to explicitly opted-in
-    sample data only when ``ALLOW_SAMPLE_MODE`` is enabled and no live artifacts exist.
+    Reads strictly from verified ``data/forecast.csv`` and fails closed when unavailable.
     """
     normalized_id = building_id.strip()
     if not normalized_id or not BUILDING_ID_PATTERN.fullmatch(normalized_id):
@@ -545,28 +534,10 @@ def get_forecast(
         response.headers["X-Metrics-Verified"] = "true"
         return points
 
-    if _any_live_artifact_exists(include_metrics=False):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Forecast CSV '{FORECAST_CSV_PATH}' is missing while other dataset artifacts exist.",
-        )
-
-    if not ALLOW_SAMPLE_MODE:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Forecast data 'data/forecast.csv' is missing and sample mode is disabled.",
-        )
-
-    sample_rows = SAMPLE_FORECAST_DATA.get(normalized_id)
-    if sample_rows is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Building '{normalized_id}' not found in sample forecast data.",
-        )
-
-    response.headers["X-Data-Mode"] = "sample"
-    response.headers["X-Metrics-Verified"] = "false"
-    return [ForecastPoint(**row) for row in sample_rows]
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=f"Verified forecast data '{FORECAST_CSV_PATH}' is missing; fake sample fallback is removed.",
+    )
 
 
 def _validate_metric_value(payload: dict[str, Any], field_name: str) -> float:
@@ -689,9 +660,9 @@ def _building_exists_in_sources(
     clean_path: Path,
     forecast_path: Path,
 ) -> bool:
-    """Check whether building_id exists in available CSV inputs or sample buildings."""
+    """Check whether building_id exists in available CSV inputs."""
     if not clean_path.exists() and not forecast_path.exists():
-        return building_id in SAMPLE_BUILDINGS
+        return False
 
     for csv_path in (clean_path, forecast_path):
         if not csv_path.exists():
@@ -775,20 +746,17 @@ def get_recommendations(
             response.headers["X-Metrics-Verified"] = "true"
         else:
             if clean_path == CLEAN_CSV_PATH and forecast_path == FORECAST_CSV_PATH:
-                if _any_live_artifact_exists(include_metrics=False) or not ALLOW_SAMPLE_MODE:
-                    raise HTTPException(
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                        detail="Verified source metadata 'data/source.json' is missing and sample mode is disabled.",
-                    )
-            elif not clean_path.exists() and not forecast_path.exists() and not ALLOW_SAMPLE_MODE:
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Recommendation CSV inputs are missing and sample mode is disabled.",
+                    detail="Verified source metadata 'data/source.json' is missing; sample mode is disabled.",
+                )
+            elif not clean_path.exists() and not forecast_path.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Recommendation CSV inputs are missing.",
                 )
             raw_recs = _compute_recommendations()
-            response.headers["X-Data-Mode"] = (
-                "sample" if not clean_path.exists() and not forecast_path.exists() else "custom"
-            )
+            response.headers["X-Data-Mode"] = "custom"
     except HTTPException:
         raise
     except RecommendationDataError as exc:

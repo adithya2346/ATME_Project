@@ -51,7 +51,7 @@ def _connection_error():
 
 def _isolate_local_paths(monkeypatch, tmp_path) -> None:
     """Point every local artifact at a non-existent temporary path."""
-    for name in ("CLEAN_CSV", "FORECAST_CSV", "METRICS_JSON", "SOURCE_JSON", "EVALUATION_JSON", "SAMPLE_FORECAST_CSV"):
+    for name in ("CLEAN_CSV", "FORECAST_CSV", "METRICS_JSON", "SOURCE_JSON", "EVALUATION_JSON"):
         monkeypatch.setattr(da, name, tmp_path / f"missing_{name.lower()}")
 
 
@@ -98,7 +98,7 @@ def test_buildings_does_not_treat_bare_list_as_buildings(monkeypatch, tmp_path):
     result = da.get_buildings()
 
     assert result.buildings == []
-    assert result.data_source == da.DATA_SOURCE_UNKNOWN
+    assert result.data_source == da.DATA_SOURCE_UNAVAILABLE
 
 
 def test_buildings_falls_back_to_local_dataset(monkeypatch, tmp_path):
@@ -191,7 +191,7 @@ def test_forecast_missing_predicted_field_rejected(monkeypatch, tmp_path):
     result = da.get_forecast("BLD")
 
     assert result.df.empty
-    assert result.data_source == da.DATA_SOURCE_UNKNOWN
+    assert result.data_source == da.DATA_SOURCE_UNAVAILABLE
 
 
 # ---------------------------------------------------------------------------
@@ -334,8 +334,8 @@ def test_missing_data_files_yield_unknown(monkeypatch, tmp_path):
     forecast = da.get_forecast("BLD")
 
     assert buildings.buildings == []
-    assert buildings.data_source == da.DATA_SOURCE_UNKNOWN
-    assert forecast.data_source == da.DATA_SOURCE_UNKNOWN
+    assert buildings.data_source == da.DATA_SOURCE_UNAVAILABLE
+    assert forecast.data_source == da.DATA_SOURCE_UNAVAILABLE
     assert forecast.df.empty
 
 
@@ -389,7 +389,7 @@ def test_invalid_json_response_is_handled(monkeypatch, tmp_path):
 
     result = da.get_forecast("BLD")
 
-    assert result.data_source == da.DATA_SOURCE_UNKNOWN
+    assert result.data_source == da.DATA_SOURCE_UNAVAILABLE
     assert any("invalid json" in warning.lower() for warning in result.warnings)
 
 
@@ -404,57 +404,35 @@ def test_request_timeout_is_handled(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 12. Offline / sample status labelling
+# 12. Data unavailable / fail-closed labelling (fake sample fallback removed)
 # ---------------------------------------------------------------------------
 
 
-def test_sample_forecast_status_labelling(monkeypatch, tmp_path):
+def test_missing_api_and_local_data_yields_data_unavailable(monkeypatch, tmp_path):
     _isolate_local_paths(monkeypatch, tmp_path)
-    sample_csv = tmp_path / "sample.csv"
-    sample_csv.write_text(
-        "timestamp,building_id,actual_kwh,predicted_kwh\n"
-        "2018-01-01T00:00:00,SAMPLE_B1,,10.0\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(da, "SAMPLE_FORECAST_CSV", sample_csv)
     monkeypatch.setattr(da.requests, "get", _fake_get(exc=_connection_error()))
 
-    result = da.get_forecast("SAMPLE_B1")
+    fc_res = da.get_forecast("Hog_education_Casandra")
+    bld_res = da.get_buildings()
 
-    assert result.data_source == da.DATA_SOURCE_SAMPLE
-    assert da.data_source_label(result.data_source) == "SAMPLE"
-    assert any("sample" in warning.lower() for warning in result.warnings)
-
-
-def test_sample_buildings_status_labelling(monkeypatch, tmp_path):
-    _isolate_local_paths(monkeypatch, tmp_path)
-    sample_csv = tmp_path / "sample.csv"
-    sample_csv.write_text(
-        "timestamp,building_id,actual_kwh,predicted_kwh\n"
-        "2018-01-01T00:00:00,SAMPLE_B1,,10.0\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(da, "SAMPLE_FORECAST_CSV", sample_csv)
-    monkeypatch.setattr(da.requests, "get", _fake_get(exc=_connection_error()))
-
-    result = da.get_buildings()
-
-    assert result.buildings == ["SAMPLE_B1"]
-    assert result.data_source == da.DATA_SOURCE_SAMPLE
+    assert fc_res.data_source == da.DATA_SOURCE_UNAVAILABLE
+    assert da.data_source_label(fc_res.data_source) == "DATA UNAVAILABLE"
+    assert bld_res.data_source == da.DATA_SOURCE_UNAVAILABLE
+    assert bld_res.buildings == []
 
 
-def test_bundled_sample_data_is_usable():
-    """The shipped sample file must be parseable and labelled as sample data."""
+def test_real_or_offline_dataset_is_usable():
+    """Real backend or offline verified dataset must be usable without sample data."""
     result = da.get_forecast("Hog_education_Casandra")
 
-    assert result.data_source in {da.DATA_SOURCE_REAL, da.DATA_SOURCE_OFFLINE, da.DATA_SOURCE_SAMPLE}
+    assert result.data_source in {da.DATA_SOURCE_REAL, da.DATA_SOURCE_OFFLINE}
 
 
 def test_data_source_labels():
     assert da.data_source_label(da.DATA_SOURCE_REAL) == "REAL"
     assert da.data_source_label(da.DATA_SOURCE_OFFLINE) == "OFFLINE"
-    assert da.data_source_label(da.DATA_SOURCE_SAMPLE) == "SAMPLE"
-    assert da.data_source_label(da.DATA_SOURCE_UNKNOWN) == "UNKNOWN"
+    assert da.data_source_label(da.DATA_SOURCE_UNAVAILABLE) == "DATA UNAVAILABLE"
+    assert da.data_source_label(da.DATA_SOURCE_UNKNOWN) == "DATA UNAVAILABLE"
 
 
 @pytest.mark.parametrize(

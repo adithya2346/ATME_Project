@@ -1,0 +1,516 @@
+{
+  "generated_at_utc": "2026-12-17T12:56:02.741460+00:00",
+  "protocol": "Chronological split (70/15/15 with 192h isolation gap) on 56 seen facilities + zero-shot evaluation on 16 building-disjoint unseen facilities across 4 domains",
+  "seen_buildings_holdout": {
+    "overall": {
+      "universal_lightgbm": {
+        "rows": 135682,
+        "mae": 15.1756,
+        "rmse": 56.889,
+        "wape": 12.099,
+        "smape": 23.845,
+        "mape_pos": 23.847,
+        "zero_actual_rows": 0,
+        "mase": 0.6565
+      },
+      "universal_ridge": {
+        "rows": 135682,
+        "mae": 18.8578,
+        "rmse": 53.5918,
+        "wape": 15.035,
+        "smape": 27.855,
+        "mape_pos": 28.756,
+        "zero_actual_rows": 0,
+        "mase": 0.8158
+      },
+      "baseline_prev_week": {
+        "rows": 135682,
+        "mae": 23.1166,
+        "rmse": 93.506,
+        "wape": 18.43,
+        "smape": 18.651,
+        "mape_pos": 28.584,
+        "zero_actual_rows": 0,
+        "mase": 1.0
+      },
+      "baseline_prev_day": {
+        "rows": 135682,
+        "mae": 16.4149,
+        "rmse": 56.0081,
+        "wape": 13.087,
+        "smape": 15.493,
+        "mape_pos": 22.946,
+        "zero_actual_rows": 0,
+        "mase": 0.7101
+      },
+      "baseline_3w_median": {
+        "rows": 135682,
+        "mae": 25.1094,
+        "rmse": 92.3334,
+        "wape": 20.019,
+        "smape": 20.086,
+        "mape_pos": 32.449,
+        "zero_actual_rows": 0,
+        "mase": 1.0862
+      }
+    },
+    "per_domain": {
+      "Residential": {
+        "buildings": 12,
+        "universal_lightgbm": {
+          "rows": 31382,
+          "mae": 9.0725,
+          "rmse": 18.617,
+          "wape": 7.694,
+          "smape": 13.892,
+          "mape_pos": 17.151,
+          "zero_actual_rows": 0,
+          "mase": 0.6479
+        },
+        "universal_ridge": {
+          "rows": 31382,
+          "mae": 12.5546,
+          "rmse": 22.4414,
+          "wape": 10.648,
+          "smape": 16.678,
+          "mape_pos": 20.176,
+          "zero_actual_rows": 0,
+          "mase": 0.8965
+        },
+        "baseline_prev_week": {
+          "rows": 31382,
+          "mae": 14.0034,
+          "rmse": 29.2814,
+          "wape": 11.876,
+          "smape": 18.573,
+          "mape_pos": 22.889,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "Commercial": {
+        "buildings": 20,
+        "universal_lightgbm": {
+          "rows": 48294,
+          "mae": 22.0916,
+          "rmse": 81.3985,
+          "wape": 13.583,
+          "smape": 11.236,
+          "mape_pos": 25.637,
+          "zero_actual_rows": 0,
+          "mase": 0.6636
+        },
+        "universal_ridge": {
+          "rows": 48294,
+          "mae": 25.1199,
+          "rmse": 71.925,
+          "wape": 15.445,
+          "smape": 15.196,
+          "mape_pos": 22.751,
+          "zero_actual_rows": 0,
+          "mase": 0.7545
+        },
+        "baseline_prev_week": {
+          "rows": 48294,
+          "mae": 33.2914,
+          "rmse": 135.892,
+          "wape": 20.47,
+          "smape": 14.28,
+          "mape_pos": 30.216,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "Education": {
+        "buildings": 11,
+        "universal_lightgbm": {
+          "rows": 26565,
+          "mae": 14.4133,
+          "rmse": 58.0022,
+          "wape": 11.982,
+          "smape": 49.09,
+          "mape_pos": 24.057,
+          "zero_actual_rows": 0,
+          "mase": 0.6276
+        },
+        "universal_ridge": {
+          "rows": 26565,
+          "mae": 17.3565,
+          "rmse": 59.5148,
+          "wape": 14.429,
+          "smape": 50.526,
+          "mape_pos": 31.312,
+          "zero_actual_rows": 0,
+          "mase": 0.7558
+        },
+        "baseline_prev_week": {
+          "rows": 26565,
+          "mae": 22.9649,
+          "rmse": 91.6356,
+          "wape": 19.091,
+          "smape": 24.58,
+          "mape_pos": 29.315,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "Industrial": {
+        "buildings": 13,
+        "universal_lightgbm": {
+          "rows": 29441,
+          "mae": 11.0239,
+          "rmse": 25.3266,
+          "wape": 14.309,
+          "smape": 32.36,
+          "mape_pos": 28.253,
+          "zero_actual_rows": 0,
+          "mase": 0.6773
+        },
+        "universal_ridge": {
+          "rows": 29441,
+          "mae": 16.6591,
+          "rmse": 31.8988,
+          "wape": 21.623,
+          "smape": 40.078,
+          "mape_pos": 47.371,
+          "zero_actual_rows": 0,
+          "mase": 1.0235
+        },
+        "baseline_prev_week": {
+          "rows": 29441,
+          "mae": 16.2772,
+          "rmse": 38.8846,
+          "wape": 21.127,
+          "smape": 20.556,
+          "mape_pos": 31.689,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      }
+    },
+    "by_horizon": {
+      "h1_to_6": {
+        "universal_lightgbm": {
+          "rows": 33735,
+          "mae": 10.6167,
+          "rmse": 43.1724,
+          "wape": 11.323,
+          "smape": 22.522,
+          "mape_pos": 19.205,
+          "zero_actual_rows": 0,
+          "mase": 0.6557
+        },
+        "baseline_prev_week": {
+          "rows": 33735,
+          "mae": 16.191,
+          "rmse": 73.6572,
+          "wape": 17.268,
+          "smape": 16.303,
+          "mape_pos": 23.114,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "h7_to_12": {
+        "universal_lightgbm": {
+          "rows": 33851,
+          "mae": 15.456,
+          "rmse": 56.6035,
+          "wape": 12.13,
+          "smape": 23.586,
+          "mape_pos": 22.148,
+          "zero_actual_rows": 0,
+          "mase": 0.69
+        },
+        "baseline_prev_week": {
+          "rows": 33851,
+          "mae": 22.3993,
+          "rmse": 87.2997,
+          "wape": 17.579,
+          "smape": 18.461,
+          "mape_pos": 28.215,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "h13_to_24": {
+        "universal_lightgbm": {
+          "rows": 68096,
+          "mae": 17.2947,
+          "rmse": 62.7089,
+          "wape": 12.342,
+          "smape": 24.63,
+          "mape_pos": 26.993,
+          "zero_actual_rows": 0,
+          "mase": 0.6428
+        },
+        "baseline_prev_week": {
+          "rows": 68096,
+          "mae": 26.9042,
+          "rmse": 104.6181,
+          "wape": 19.2,
+          "smape": 19.91,
+          "mape_pos": 31.478,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      }
+    }
+  },
+  "unseen_buildings_holdout": {
+    "overall": {
+      "universal_lightgbm": {
+        "rows": 82651,
+        "mae": 7.3967,
+        "rmse": 14.7059,
+        "wape": 10.641,
+        "smape": 41.867,
+        "mape_pos": 57.708,
+        "zero_actual_rows": 0,
+        "mase": 0.6957
+      },
+      "universal_ridge": {
+        "rows": 82651,
+        "mae": 9.8859,
+        "rmse": 17.7229,
+        "wape": 14.222,
+        "smape": 44.186,
+        "mape_pos": 60.251,
+        "zero_actual_rows": 0,
+        "mase": 0.9298
+      },
+      "baseline_prev_week": {
+        "rows": 82651,
+        "mae": 10.6325,
+        "rmse": 21.1776,
+        "wape": 15.296,
+        "smape": 19.901,
+        "mape_pos": 62.564,
+        "zero_actual_rows": 0,
+        "mase": 1.0
+      },
+      "baseline_prev_day": {
+        "rows": 82651,
+        "mae": 9.1594,
+        "rmse": 20.6861,
+        "wape": 13.177,
+        "smape": 15.508,
+        "mape_pos": 58.625,
+        "zero_actual_rows": 0,
+        "mase": 0.8615
+      },
+      "baseline_3w_median": {
+        "rows": 82651,
+        "mae": 10.9322,
+        "rmse": 20.7772,
+        "wape": 15.728,
+        "smape": 21.668,
+        "mape_pos": 60.858,
+        "zero_actual_rows": 0,
+        "mase": 1.0282
+      }
+    },
+    "per_domain": {
+      "Residential": {
+        "buildings": 4,
+        "universal_lightgbm": {
+          "rows": 20852,
+          "mae": 8.3679,
+          "rmse": 14.1218,
+          "wape": 10.717,
+          "smape": 13.511,
+          "mape_pos": 114.829,
+          "zero_actual_rows": 0,
+          "mase": 0.7063
+        },
+        "universal_ridge": {
+          "rows": 20852,
+          "mae": 10.8386,
+          "rmse": 16.9712,
+          "wape": 13.881,
+          "smape": 17.424,
+          "mape_pos": 111.453,
+          "zero_actual_rows": 0,
+          "mase": 0.9148
+        },
+        "baseline_prev_week": {
+          "rows": 20852,
+          "mae": 11.848,
+          "rmse": 20.1307,
+          "wape": 15.174,
+          "smape": 17.833,
+          "mape_pos": 105.433,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "Commercial": {
+        "buildings": 5,
+        "universal_lightgbm": {
+          "rows": 25781,
+          "mae": 8.8935,
+          "rmse": 17.348,
+          "wape": 17.532,
+          "smape": 19.314,
+          "mape_pos": 49.661,
+          "zero_actual_rows": 0,
+          "mase": 0.7186
+        },
+        "universal_ridge": {
+          "rows": 25781,
+          "mae": 10.6745,
+          "rmse": 18.838,
+          "wape": 21.043,
+          "smape": 23.13,
+          "mape_pos": 49.572,
+          "zero_actual_rows": 0,
+          "mase": 0.8625
+        },
+        "baseline_prev_week": {
+          "rows": 25781,
+          "mae": 12.3766,
+          "rmse": 23.7859,
+          "wape": 24.398,
+          "smape": 25.67,
+          "mape_pos": 63.758,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "Education": {
+        "buildings": 4,
+        "universal_lightgbm": {
+          "rows": 20852,
+          "mae": 6.2129,
+          "rmse": 13.9569,
+          "wape": 7.002,
+          "smape": 91.492,
+          "mape_pos": 19.661,
+          "zero_actual_rows": 0,
+          "mase": 0.6495
+        },
+        "universal_ridge": {
+          "rows": 20852,
+          "mae": 9.697,
+          "rmse": 18.8416,
+          "wape": 10.929,
+          "smape": 89.785,
+          "mape_pos": 35.062,
+          "zero_actual_rows": 0,
+          "mase": 1.0137
+        },
+        "baseline_prev_week": {
+          "rows": 20852,
+          "mae": 9.5661,
+          "rmse": 22.3283,
+          "wape": 10.782,
+          "smape": 18.792,
+          "mape_pos": 29.561,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "Industrial": {
+        "buildings": 3,
+        "universal_lightgbm": {
+          "rows": 15166,
+          "mae": 5.1443,
+          "rmse": 11.179,
+          "wape": 8.136,
+          "smape": 50.962,
+          "mape_pos": 12.538,
+          "zero_actual_rows": 0,
+          "mase": 0.6893
+        },
+        "universal_ridge": {
+          "rows": 15166,
+          "mae": 7.4951,
+          "rmse": 14.9807,
+          "wape": 11.854,
+          "smape": 54.082,
+          "mape_pos": 18.527,
+          "zero_actual_rows": 0,
+          "mase": 1.0044
+        },
+        "baseline_prev_week": {
+          "rows": 15166,
+          "mae": 7.4626,
+          "rmse": 15.4841,
+          "wape": 11.802,
+          "smape": 14.463,
+          "mape_pos": 17.413,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      }
+    },
+    "by_horizon": {
+      "h1_to_6": {
+        "universal_lightgbm": {
+          "rows": 20675,
+          "mae": 4.4148,
+          "rmse": 8.3687,
+          "wape": 7.884,
+          "smape": 38.695,
+          "mape_pos": 40.219,
+          "zero_actual_rows": 0,
+          "mase": 0.6684
+        },
+        "baseline_prev_week": {
+          "rows": 20675,
+          "mae": 6.6053,
+          "rmse": 12.6479,
+          "wape": 11.796,
+          "smape": 15.971,
+          "mape_pos": 47.547,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "h7_to_12": {
+        "universal_lightgbm": {
+          "rows": 20700,
+          "mae": 8.9464,
+          "rmse": 17.7423,
+          "wape": 11.937,
+          "smape": 43.438,
+          "mape_pos": 66.802,
+          "zero_actual_rows": 0,
+          "mase": 0.7225
+        },
+        "baseline_prev_week": {
+          "rows": 20700,
+          "mae": 12.3821,
+          "rmse": 24.9912,
+          "wape": 16.522,
+          "smape": 21.792,
+          "mape_pos": 72.732,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      },
+      "h13_to_24": {
+        "universal_lightgbm": {
+          "rows": 41276,
+          "mae": 8.1131,
+          "rmse": 15.4951,
+          "wape": 11.03,
+          "smape": 42.668,
+          "mape_pos": 61.912,
+          "zero_actual_rows": 0,
+          "mase": 0.6892
+        },
+        "baseline_prev_week": {
+          "rows": 41276,
+          "mae": 11.7722,
+          "rmse": 22.4658,
+          "wape": 16.005,
+          "smape": 20.921,
+          "mape_pos": 64.991,
+          "zero_actual_rows": 0,
+          "mase": 1.0
+        }
+      }
+    }
+  }
+}
