@@ -108,7 +108,7 @@ class RunNilmInferenceRequest(BaseModel):
 def list_appliances(
     building_id: str | None = Query(default=None),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     _seed_nilm_catalog_and_models(session)
     stmt = select(Appliance).where(Appliance.organization_id == ctx.org_id)
@@ -138,7 +138,7 @@ def list_appliances(
 def register_appliance(
     req: RegisterApplianceRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     _seed_nilm_catalog_and_models(session)
     bld = _get_org_building(session, req.building_id, ctx)
@@ -196,7 +196,7 @@ def _get_org_appliance(session: Session, appliance_id: str, ctx: AuthContext) ->
 def get_appliance_detail(
     appliance_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     rec = _get_org_appliance(session, appliance_id, ctx)
     latest_pred = session.scalar(
@@ -234,7 +234,7 @@ def update_appliance(
     appliance_id: str,
     req: UpdateApplianceRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     rec = _get_org_appliance(session, appliance_id, ctx)
     if req.name is not None:
@@ -257,7 +257,7 @@ def update_appliance(
 def delete_appliance(
     appliance_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     rec = _get_org_appliance(session, appliance_id, ctx)
     session.delete(rec)
@@ -270,7 +270,7 @@ def get_appliance_consumption(
     appliance_id: str,
     limit: int = Query(default=240, ge=1, le=2000),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     rec = _get_org_appliance(session, appliance_id, ctx)
     preds = list(
@@ -335,7 +335,7 @@ def get_appliance_consumption(
 def get_nilm_eligibility(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     meter = session.scalar(select(Meter).where(Meter.building_id == bld.building_id))
@@ -363,7 +363,7 @@ def get_nilm_eligibility(
 def run_nilm_inference_endpoint(
     req: RunNilmInferenceRequest,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     _seed_nilm_catalog_and_models(session)
     bld = _get_org_building(session, req.building_id, ctx)
@@ -494,7 +494,7 @@ def run_nilm_inference_endpoint(
 def get_latest_nilm(
     building_id: str,
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
     run_row = session.scalar(
@@ -613,7 +613,7 @@ def get_nilm_history(
     building_id: str,
     limit: int = Query(default=20, ge=1, le=100),
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> list[dict[str, Any]]:
     bld = _get_org_building(session, building_id, ctx)
     runs = list(
@@ -642,7 +642,7 @@ def get_nilm_history(
 @nilm_router.get("/nilm/metrics")
 def get_nilm_metrics(
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     _seed_nilm_catalog_and_models(session)
     if not EVAL_REPORT_PATH.exists():
@@ -653,7 +653,7 @@ def get_nilm_metrics(
 @nilm_router.get("/nilm/models")
 def get_nilm_models(
     ctx: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_pg_session),
+    session: Session = Depends(get_pg_session, scope="function"),
 ) -> dict[str, Any]:
     _seed_nilm_catalog_and_models(session)
     rows = list(session.scalars(select(NilmModelVersion)).all())
