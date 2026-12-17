@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feat/**"
+      - "fix/**"
       - "integration/**"
   pull_request:
     branches:
@@ -94,8 +95,22 @@ jobs:
           print(f"Verified legacy + Part B contracts ({len(clean)} clean, {len(forecast)} forecast) & SHA-256 digests.")
           PY
 
-      - name: Run full pytest suite (Legacy + Realtime + Part A + Part B)
+      - name: Verify OpenAPI specification generation
+        run: |
+          python - <<'PY'
+          from api.main import app
+          spec = app.openapi()
+          assert len(spec.get("paths", {})) >= 70, f"Unexpected OpenAPI path count: {len(spec.get('paths', {}))}"
+          assert "/api/v1/energy/analyze" in spec["paths"]
+          assert "/api/v1/auth/me" in spec["paths"]
+          print("Verified OpenAPI specification paths:", len(spec["paths"]))
+          PY
+
+      - name: Run full pytest suite (Legacy + Realtime + Security + E2E + Part A + Part B)
         run: python -m pytest -v
+
+      - name: Run Streamlit dashboard regression suite
+        run: python -m pytest -v dashboard/tests
 
       - name: Set up Node.js and verify React frontend build
         uses: actions/setup-node@v4
@@ -104,11 +119,12 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install and build React TypeScript frontend
+      - name: Install, audit, test, and build React TypeScript frontend
         working-directory: frontend
         run: |
           npm ci
+          npm audit --omit=dev --audit-level=high
           npm run lint
+          npm run typecheck
           npm test
-          npx tsc -b
           npm run build

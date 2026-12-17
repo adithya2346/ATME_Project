@@ -37,3 +37,14 @@
 ## Stage 5 — Pages, WCAG 2.2 AA Accessibility & Chart Integrity (`F-03`..`F-10`, `F-12`)
 - `frontend`: `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run test -- --run` (`12 files, 35 passed in 28.19s`, adding `FormattingAndCharts.test.tsx` & `PagesAccessibility.test.tsx`), `npm run build` (`5.07s`), `npm audit --omit=dev` (`found 0 vulnerabilities`).
 - `.\model\.venv\Scripts\python.exe -m pytest tests/test_energy_analyze_pipeline.py -q`: `3 passed in 7.34s`.
+
+## Stage 6 — Integration Tests, CI Gates & Production Preview (`F-16`)
+- **Frontend (`frontend/`):**
+  - `npm run typecheck` (`tsc -b`): `0` errors
+  - `npm run lint` (`eslint .`): `0` errors
+  - `npm run test -- --run`: **`13 files, 37 passed in 33.20s`** (including `FullJourneyIntegration.test.tsx` verifying `credentials: "include"`, `X-Auth-Transport: cookie`, `X-CSRF-Token`, deep links, `popstate` Back/Forward, 404 alert recovery, and mobile menu `Escape`)
+  - `npm run build`: clean in `5.58s` (`vendor-charts` `475.18 kB` / gzip `134.59 kB`, `vendor-react` `229.45 kB` / gzip `71.55 kB`, `index` `53.56 kB` / gzip `15.91 kB`, `EnergyIntelligencePage` `40.05 kB` / gzip `9.45 kB`, route pages lazy-split at `5.11 kB`–`17.56 kB`). Added `preview.proxy` in `frontend/vite.config.ts` for same-origin production preview testing.
+- **Backend & Dashboard (`.\model\.venv\Scripts\python.exe`):**
+  - Full pytest suite (`pytest -q`): **`216 passed, 1 warning in 72.02s`**
+  - Streamlit dashboard suite (`pytest dashboard\tests -q`): **`36 passed in 12.59s`**
+- **CI (`.github/workflows/ci.yml`):** Extended `fix/**` branch trigger, added OpenAPI path parity check (`74`), explicit `pytest -v dashboard/tests`, `npm run typecheck`, and `npm audit --omit=dev --audit-level=high`.
