@@ -104,6 +104,7 @@ class ForecastRunSummary(BaseModel):
     status: str
     trigger: str
     notes: str | None = None
+    model_scope_label: str | None = None
 
 
 class LatestForecastResponse(BaseModel):
@@ -149,10 +150,13 @@ class SystemStatusResponse(BaseModel):
     system_time_utc: str
     simulated_time_utc: str | None
     scheduler_enabled: bool
+    scheduler_running: bool = False
     model_loaded: bool
     evaluation_model_loaded: bool
     database_ok: bool
+    degraded: bool = False
     overall_health: str
+    status_detail: str | None = None
     buildings: list[BuildingStatusItem]
 
 

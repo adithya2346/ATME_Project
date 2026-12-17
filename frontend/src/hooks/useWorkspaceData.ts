@@ -71,10 +71,23 @@ export function useWorkspaceData({
 
   const checkHealth = useCallback(async () => {
     try {
-      const h = await api.dbHealth();
+      const h = (await api.dbHealth()) as {
+        database: string;
+        status: string;
+        buildings: number;
+        readings: number;
+        scheduler_running?: boolean;
+        degraded?: boolean;
+        detail?: string | null;
+      };
       if (!mountedRef.current) return;
-      setDbStatus(`${h.database}: ${h.status} (${h.buildings} buildings, ${h.readings} readings)`);
-      setGlobalError(null);
+      const schedSuffix = h.scheduler_running === false ? " · scheduler off" : "";
+      setDbStatus(`${h.database}: ${h.status} (${h.buildings} buildings, ${h.readings} readings${schedSuffix})`);
+      if (h.status === "degraded" || h.degraded) {
+        setGlobalError(h.detail || "PostgreSQL/scheduler running in degraded mode.");
+      } else {
+        setGlobalError(null);
+      }
     } catch (e) {
       if (!mountedRef.current || isAbortError(e)) return;
       setDbStatus("disconnected");

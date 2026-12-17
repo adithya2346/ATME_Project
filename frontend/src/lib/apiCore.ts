@@ -122,6 +122,8 @@ export interface ForecastResponse {
   confidence_level?: string;
   method_used?: string;
   history_regime?: string;
+  model_scope_label?: string | null;
+  notes?: string | null;
   points: Array<{
     timestamp_utc: string;
     timestamp_local: string;

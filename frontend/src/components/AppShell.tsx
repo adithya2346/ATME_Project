@@ -50,6 +50,7 @@ export function AppShell({
   const activeGroup = NAV_GROUPS.find((g) => g.items.some((i) => i.key === page));
   const activeItem = activeGroup?.items.find((i) => i.key === page);
   const isDbOk = dbStatus.startsWith("postgresql: ok");
+  const isDegraded = dbStatus.includes("degraded") || dbStatus.includes("scheduler off");
 
   const renderNavItems = (closeDrawer?: () => void, compact = false) =>
     NAV_GROUPS.map((grp) => (
@@ -177,7 +178,10 @@ export function AppShell({
               <Compass className="size-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Guide</span>
             </button>
-            <StatusBadge tone={isDbOk ? "glow" : "signal"} label={isDbOk ? "PostgreSQL" : "Offline"} />
+            <StatusBadge
+              tone={isDbOk && !isDegraded ? "glow" : "signal"}
+              label={isDbOk ? (isDegraded ? "Scheduler Off" : "PostgreSQL") : isDegraded ? "DB Degraded (Scheduler Off)" : "Offline"}
+            />
             <button
               type="button"
               onClick={onLogout}

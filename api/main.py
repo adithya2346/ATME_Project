@@ -28,6 +28,7 @@ from api.v1_routes import v1_router
 from api.nilm_routes import nilm_router
 from api.location_routes import location_router
 from api.energy_routes import energy_router
+from realtime.runtime_health import set_runtime_health
 from realtime.scheduler import DayAheadScheduler
 from recommend import config as recommend_config
 from recommend.engine import RecommendationDataError, generate_recommendations
@@ -161,12 +162,35 @@ def _configured_cors_origins() -> list[str]:
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Initialize operational PostgreSQL storage (or isolated SQLite fixture) & manage scheduler/replay."""
     scheduler: DayAheadScheduler | None = None
+    env_mode = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
+    strict_env = env_mode in {"production", "prod", "staging", "stage"}
     try:
         cfg, storage, _ = get_runtime_services()
         scheduler = DayAheadScheduler(storage, cfg)  # type: ignore[arg-type]
         scheduler.start()
+        set_runtime_health(
+            database_reachable=True,
+            scheduler_running=bool(cfg.scheduler_enabled),
+            degraded=False,
+            detail=None,
+        )
     except Exception as exc:
-        logger.warning("Realtime operational storage initialization skipped/degraded at startup: %s", exc)
+        if strict_env:
+            set_runtime_health(
+                database_reachable=False,
+                scheduler_running=False,
+                degraded=True,
+                detail="PostgreSQL/scheduler startup failed in strict mode.",
+            )
+            logger.error("Fatal startup failure in %s mode (PostgreSQL/scheduler required): %s", env_mode, exc)
+            raise
+        set_runtime_health(
+            database_reachable=False,
+            scheduler_running=False,
+            degraded=True,
+            detail="PostgreSQL unavailable at startup; scheduler disabled.",
+        )
+        logger.warning("Realtime operational storage initialization skipped/degraded at startup (scheduler off): %s", exc)
     try:
         yield
     finally:

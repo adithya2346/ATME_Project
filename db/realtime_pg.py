@@ -118,6 +118,8 @@ class PostgresRealtimeStore:
             "building_id": rec.building_id,
             "organization_id": rec.organization_id,
             "display_name": rec.display_name,
+            "building_category": rec.building_category,
+            "floor_area_m2": rec.floor_area_m2,
             "timezone": rec.timezone,
             "model_building_code": rec.model_building_code,
             "model_applicable": 1 if rec.model_applicable else 0,

@@ -24,7 +24,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query, Request, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -60,6 +60,7 @@ from db.repository import (
 )
 from db.session import build_engine, check_postgres_ready, get_database_url, init_schema_direct
 from realtime.config import load_config
+from realtime.runtime_health import get_runtime_health
 from realtime.security import sanitize_identifier
 from realtime.time_utils import TimestampValidationError, format_local, format_utc, parse_live_timestamp, resolve_timezone, validate_origin_and_build_targets
 from universal.anomaly import detect_anomalies
@@ -443,10 +444,49 @@ class TariffUpdateRequest(BaseModel):
 # Auth & Organizations
 # ------------------------------------------------------------------
 @v1_router.get("/health/db")
-def v1_health_db(session: Session = Depends(get_pg_session, scope="function")) -> dict[str, Any]:
-    count_b = session.scalar(select(func.count()).select_from(Building)) or 0
-    count_r = session.scalar(select(func.count()).select_from(EnergyReading)) or 0
-    return {"database": "postgresql", "status": "ok", "buildings": int(count_b), "readings": int(count_r)}
+def v1_health_db(request: Request) -> Any:
+    rt = get_runtime_health()
+    env_mode = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
+    strict_env = env_mode in {"production", "prod", "staging", "stage"}
+    session: Session | None = None
+    dep_gen = None
+    try:
+        override = request.app.dependency_overrides.get(get_pg_session)
+        if override is not None:
+            res = override()
+            session = next(res) if hasattr(res, "__next__") else res
+        else:
+            dep_gen = get_pg_session()
+            session = next(dep_gen)
+        count_b = session.scalar(select(func.count()).select_from(Building)) or 0
+        count_r = session.scalar(select(func.count()).select_from(EnergyReading)) or 0
+        db_degraded = bool(rt.get("degraded", False))
+        return {
+            "database": "postgresql",
+            "status": "degraded" if db_degraded else "ok",
+            "scheduler_running": bool(rt.get("scheduler_running", False)),
+            "degraded": db_degraded,
+            "detail": rt.get("detail"),
+            "buildings": int(count_b),
+            "readings": int(count_r),
+        }
+    except Exception as exc:
+        payload = {
+            "database": "unavailable",
+            "status": "degraded",
+            "scheduler_running": False,
+            "degraded": True,
+            "detail": rt.get("detail") or (str(exc.detail) if isinstance(exc, HTTPException) else "PostgreSQL database unavailable; scheduler stopped."),
+            "buildings": 0,
+            "readings": 0,
+        }
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=payload)
+    finally:
+        if dep_gen is not None:
+            try:
+                dep_gen.close()
+            except Exception:
+                pass
 
 
 @v1_router.post("/auth/register")
@@ -1326,11 +1366,19 @@ def v1_generate_forecast(
             }
         )
 
+    is_unmapped = not bld.model_applicable or model_used.startswith("universal_") or model_used == "domain_median_baseline"
+    scope_label = "universal model, not building-specific" if is_unmapped else None
+    if scope_label and scope_label not in routing_reason.lower():
+        routing_reason = f"{scope_label}; {routing_reason}"
+
     return {
         "run_id": run_id,
         "building_id": bld.building_id,
         "model_id": model_used,
         "routing_reason": routing_reason,
+        "model_scope_label": scope_label,
+        "confidence_level": confidence_level,
+        "data_regime": data_regime,
         "version": next_ver,
         "eligibility": elig.__dict__,
         "forecast_origin_utc": format_utc(origin_dt),
@@ -1356,10 +1404,18 @@ def v1_latest_forecast(
     pts = session.scalars(
         select(ForecastPoint).where(ForecastPoint.run_id == run.run_id).order_by(ForecastPoint.target_timestamp_utc.asc())
     ).all()
+    is_unmapped = (
+        not bld.model_applicable
+        or run.model_artifact.startswith("universal_")
+        or run.model_artifact == "domain_median_baseline"
+        or "universal/" in run.model_artifact
+    )
     return {
         "building_id": bld.building_id,
         "run_id": run.run_id,
         "model_id": run.model_artifact,
+        "model_scope_label": "universal model, not building-specific" if is_unmapped else None,
+        "notes": run.notes,
         "version": run.version,
         "forecast_origin_utc": format_utc(run.forecast_origin_utc),
         "degraded": run.degraded,

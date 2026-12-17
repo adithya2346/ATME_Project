@@ -29,6 +29,7 @@ from realtime.ingestion import IngestionError, ingest_csv_payload, ingest_readin
 from realtime.metrics import compute_rolling_metrics, compute_system_status
 from realtime.recommendations import compute_dynamic_recommendations
 from realtime.replay import ReplayController, ReplayError
+from realtime.runtime_health import get_runtime_health
 from realtime.schemas import (
     DynamicMode,
     DynamicRecommendationsResponse,
@@ -73,6 +74,9 @@ def get_runtime_services() -> tuple[RealtimeConfig, RealtimeStorage | PostgresRe
     force_pg = (os.getenv("ENERGIX_REALTIME_BACKEND") or "").strip().lower() == "postgres"
 
     if explicit_sqlite and not force_pg:
+        env_mode = (os.getenv("ENERGIX_ENV") or "development").strip().lower()
+        if env_mode in {"production", "prod", "staging", "stage"}:
+            raise RuntimeError("SQLite (ENERGIX_DB_PATH) is forbidden in staging and production; configure PostgreSQL.")
         key = f"sqlite::{cfg.db_path.resolve()}"
         with _SERVICES_LOCK:
             storage = _STORAGES.get(key)
@@ -181,6 +185,13 @@ def _validate_building(storage: RealtimeStorage, raw_building_id: str, ctx: Auth
 
 
 def _to_run_summary(row: dict[str, Any]) -> ForecastRunSummary:
+    notes_txt = str(row.get("notes") or "")
+    art_txt = str(row.get("model_artifact") or "")
+    scope_label = (
+        "universal model, not building-specific"
+        if ("universal model, not building-specific" in notes_txt.lower() or "universal/" in art_txt or art_txt == "domain_median_baseline")
+        else None
+    )
     return ForecastRunSummary(
         run_id=row["run_id"],
         building_id=row["building_id"],
@@ -199,6 +210,7 @@ def _to_run_summary(row: dict[str, Any]) -> ForecastRunSummary:
         status=row["status"],
         trigger=row["trigger"],
         notes=row["notes"],
+        model_scope_label=scope_label,
     )
 
 
@@ -302,11 +314,18 @@ def get_latest_readings(
 def post_forecast_run(
     request: Request,
     body: ForecastRunRequest = Body(default_factory=ForecastRunRequest),
+    authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> dict[str, Any]:
-    """Trigger day-ahead forecast generation manually (authenticated)."""
+    """Trigger day-ahead forecast generation manually (JWT/session cookie or X-API-Key)."""
     cfg, storage, _ = get_runtime_services()
-    verify_api_key(x_api_key, cfg)
+    ctx: AuthContext | None = None
+    if authorization or (request.cookies.get(SESSION_COOKIE_NAME) or "").strip() or (x_api_key and not (cfg.api_key and hmac.compare_digest(x_api_key.strip(), cfg.api_key))):
+        with next(get_pg_session()) as pg_sess:
+            ctx = require_auth(request=request, authorization=authorization, x_api_key=x_api_key, session=pg_sess)
+        require_scope(ctx, "forecast")
+    else:
+        verify_api_key(x_api_key, cfg)
     enforce_endpoint_rate_limit(
         request,
         bucket="forecast",
@@ -323,13 +342,13 @@ def post_forecast_run(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     if body.building_id:
-        building = _validate_building(storage, body.building_id)
+        building = _validate_building(storage, body.building_id, ctx)
         targets = [building["building_id"]]
     else:
         targets = [
             b["building_id"]
             for b in storage.list_buildings(enabled_only=True)
-            if b["model_applicable"]
+            if b["model_applicable"] and (ctx is None or str(b.get("organization_id") or "org_default") == ctx.org_id)
         ]
 
     runs: list[dict[str, Any]] = []
@@ -419,8 +438,30 @@ def get_system_status(
 ) -> SystemStatusResponse:
     """Return operating mode, model availability, DB health, and per-building freshness state."""
     require_scope(ctx, "read")
-    cfg, storage, _ = get_runtime_services()
+    rt_health = get_runtime_health()
+    try:
+        cfg, storage, _ = get_runtime_services()
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
+            return SystemStatusResponse(
+                mode=mode,
+                system_time_utc=datetime.now().astimezone().isoformat(),
+                simulated_time_utc=None,
+                scheduler_enabled=False,
+                scheduler_running=False,
+                model_loaded=get_model_registry().model_loaded("deployment"),
+                evaluation_model_loaded=get_model_registry().model_loaded("evaluation"),
+                database_ok=False,
+                degraded=True,
+                overall_health="DATABASE_UNAVAILABLE",
+                status_detail=rt_health.get("detail") or str(exc.detail),
+                buildings=[],
+            )
+        raise
     status_dict = compute_system_status(storage, cfg, mode=mode, registry=get_model_registry())
+    status_dict["scheduler_running"] = bool(rt_health.get("scheduler_running", False) and status_dict.get("database_ok", False))
+    status_dict["degraded"] = bool(rt_health.get("degraded", False) or not status_dict.get("database_ok", True))
+    status_dict["status_detail"] = rt_health.get("detail")
     status_dict["buildings"] = [
         b
         for b in status_dict.get("buildings", [])

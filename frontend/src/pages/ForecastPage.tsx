@@ -208,6 +208,11 @@ export default function ForecastPage({
                   Low confidence (&lt;24h history)
                 </span>
               )}
+              {(forecast.model_scope_label || !selectedBuilding?.model_applicable) && (
+                <span className="rounded-full border border-hairline bg-background px-2 py-0.5 text-[11px] text-amber">
+                  Universal model, not building-specific
+                </span>
+              )}
               {forecast.method_used && (
                 <span className="rounded-full border border-hairline bg-background px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
                   {forecast.method_used}
