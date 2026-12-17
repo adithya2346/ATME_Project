@@ -17,7 +17,9 @@ from db.session import build_engine, check_postgres_ready, db_session
 
 
 def _pg_available() -> bool:
-    url = os.getenv("ENERGIX_DATABASE_URL", "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix")
+    url = (os.getenv("ENERGIX_TEST_DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
+    if not url:
+        return False
     ok, _ = check_postgres_ready(build_engine(url))
     return ok
 
@@ -136,7 +138,7 @@ def test_v1_multi_org_auth_isolation_onboarding_forecasting_and_optimization() -
         assert len(client.get("/api/v1/models", headers=hdr_a).json()["models"]) >= 3
 
         # Cleanup created test orgs & data cleanly
-        url = os.getenv("ENERGIX_DATABASE_URL", "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix")
+        url = (os.getenv("ENERGIX_TEST_DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
         factory = sessionmaker(bind=build_engine(url), autoflush=False, expire_on_commit=False)
         with db_session(factory) as s:
             s.query(EnergyReading).filter(EnergyReading.building_id == bld_id).delete(synchronize_session=False)

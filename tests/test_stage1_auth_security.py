@@ -25,10 +25,9 @@ from db.session import build_engine, check_postgres_ready, db_session
 
 
 def _pg_ready() -> bool:
-    url = os.getenv(
-        "ENERGIX_DATABASE_URL",
-        "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix",
-    )
+    url = (os.getenv("ENERGIX_TEST_DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
+    if not url:
+        return False
     ok, _ = check_postgres_ready(build_engine(url))
     return ok
 
@@ -170,10 +169,7 @@ def test_stage1_cookie_auth_csrf_revocation_fixation_and_isolation() -> None:
             assert api_client.get("/api/v1/buildings", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
 
     finally:
-        url = os.getenv(
-            "ENERGIX_DATABASE_URL",
-            "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix",
-        )
+        url = (os.getenv("ENERGIX_TEST_DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
         factory = sessionmaker(bind=build_engine(url), autoflush=False, expire_on_commit=False)
         with db_session(factory) as s:
             s.query(Building).filter(Building.building_id == bld_a).delete(synchronize_session=False)

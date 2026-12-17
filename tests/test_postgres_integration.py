@@ -20,10 +20,9 @@ from realtime.storage import ReadingWriteItem, RealtimeStorage
 
 
 def _require_live_postgres():
-    url = os.getenv(
-        "ENERGIX_TEST_DATABASE_URL",
-        "postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix",
-    )
+    url = (os.getenv("ENERGIX_TEST_DATABASE_URL") or os.getenv("ENERGIX_DATABASE_URL") or "").strip()
+    if not url:
+        pytest.skip("ENERGIX_TEST_DATABASE_URL / ENERGIX_DATABASE_URL not configured")
     eng = build_engine(url)
     ok, err = check_postgres_ready(eng)
     if not ok:
