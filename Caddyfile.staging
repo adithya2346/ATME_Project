@@ -16,7 +16,7 @@
     }
 
     @backend {
-        path /api/* /buildings* /forecast* /recommendations* /metrics* /summary* /status* /replay/* /docs* /openapi.json /redoc*
+        path /api/* /buildings* /forecast* /recommendations* /metrics* /readings* /summary* /status* /replay/* /docs* /openapi.json /redoc*
     }
     handle @backend {
         reverse_proxy backend:8000
