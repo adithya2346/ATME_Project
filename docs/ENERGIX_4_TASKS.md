@@ -5,8 +5,8 @@ No phase is VERIFIED without execution evidence. All 30 phases from the attached
 | Phase | Objective | Status |
 |---|---|---|
 | 0 | Git synchronization and baseline audit | VERIFIED |
-| 1–2 | Genuine historical import, provenance and EDA | IN_PROGRESS |
-| 3–5 | Model comparisons, cold-start routing and personalization | PENDING |
+| 1–2 | Genuine historical import, provenance and EDA | VERIFIED |
+| 3–5 | Model comparisons, cold-start routing and personalization | IN_PROGRESS |
 | 6–8 | Consumption, anomalies, recommendations and API contracts | PENDING |
 | 9–12 | Durable registry/jobs, meters, replay and justified NILM | PENDING |
 | 13–19 | Modular frontend, onboarding, pages, reports and accessibility | PENDING |

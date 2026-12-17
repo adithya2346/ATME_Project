@@ -58,6 +58,7 @@ from universal.anomaly import detect_anomalies
 from universal.classification import CATEGORIES, CLASSIFIER_PATH, classify_building_load
 from universal.consumption import analyze_consumption
 from universal.forecasting import UNIVERSAL_FEATURE_COLUMNS, UniversalForecaster, compute_universal_features_for_building
+from universal.importer import list_historical_catalog, run_historical_import
 from universal.industrial import compute_industrial_facility_analytics
 from universal.optimization import TariffConfig, generate_domain_recommendations
 from universal.personalization import PERSONALIZED_DIR, assess_building_eligibility, personalize_and_evaluate_building, rollback_personalized_model
@@ -664,16 +665,18 @@ async def v1_ingest_csv(
 def v1_get_readings(
     building_id: str,
     limit: int = Query(168, ge=1, le=2000),
+    mode: Literal["live", "historical", "replay"] | None = Query(None),
     ctx: AuthContext = Depends(require_auth),
     session: Session = Depends(get_pg_session),
 ) -> dict[str, Any]:
     bld = _get_org_building(session, building_id, ctx)
-    rows = session.scalars(
-        select(EnergyReading)
-        .where(EnergyReading.building_id == bld.building_id, EnergyReading.is_latest.is_(True))
-        .order_by(EnergyReading.timestamp_utc.desc())
-        .limit(limit)
-    ).all()
+    stmt = select(EnergyReading).where(
+        EnergyReading.building_id == bld.building_id,
+        EnergyReading.is_latest.is_(True),
+    )
+    if mode is not None:
+        stmt = stmt.where(EnergyReading.mode == mode)
+    rows = session.scalars(stmt.order_by(EnergyReading.timestamp_utc.desc()).limit(limit)).all()
     rows = list(reversed(rows))
     return {
         "building_id": bld.building_id,
@@ -1262,6 +1265,53 @@ def v1_list_datasets(ctx: AuthContext = Depends(require_auth), session: Session 
             for d in rows
         ]
     }
+
+
+class HistoricalImportRequest(BaseModel):
+    dataset_id: Literal["bdg2_multisite", "uci_household_power", "uci_steel_industry"]
+    source_building_id: str = Field(..., min_length=2, max_length=128)
+    target_building_id: str | None = Field(None, min_length=2, max_length=64)
+    display_name: str | None = Field(None, min_length=2, max_length=128)
+    start_utc: datetime | None = None
+    end_utc: datetime | None = None
+    limit_hours: int | None = Field(2160, ge=1, le=25000)
+    dry_run: bool = True
+
+
+@v1_router.get("/datasets/historical-catalog")
+def v1_historical_catalog(ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+    return list_historical_catalog()
+
+
+@v1_router.post("/datasets/historical-import")
+def v1_historical_import(
+    body: HistoricalImportRequest,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    for bound in (body.start_utc, body.end_utc):
+        if bound is not None and bound.tzinfo is None:
+            raise HTTPException(status_code=400, detail="Date bounds require a timezone offset.")
+    try:
+        return run_historical_import(
+            session,
+            org_id=ctx.org_id,
+            actor_id=ctx.actor_id,
+            dataset_id=body.dataset_id,
+            source_building_id=body.source_building_id,
+            target_building_id=body.target_building_id,
+            display_name=body.display_name,
+            start_utc=body.start_utc,
+            end_utc=body.end_utc,
+            limit_hours=body.limit_hours,
+            dry_run=body.dry_run,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @v1_router.get("/models")
