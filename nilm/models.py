@@ -165,6 +165,7 @@ def predict_frame_with_cnn(
     scaler_mean: float,
     scaler_std: float,
     batch_size: int = 4096,
+    return_raw: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Predict on every row >= WINDOW_SIZE - 1 causally in batches using tensor unfold."""
     model.eval()
@@ -196,11 +197,15 @@ def predict_frame_with_cnn(
     if len(frame) < WINDOW_SIZE:
         raw_pred = raw_pred[-len(frame):]
         target_agg = agg
-        return conserve_energy_predictions(raw_pred, target_agg), np.arange(len(frame))
+        conserved = conserve_energy_predictions(raw_pred, target_agg)
+        return (conserved, raw_pred, np.arange(len(frame))) if return_raw else (conserved, np.arange(len(frame)))  # type: ignore[return-value]
 
     valid_indices = np.arange(start_idx, len(frame))
     target_agg = agg[valid_indices]
-    return conserve_energy_predictions(raw_pred, target_agg), valid_indices
+    conserved = conserve_energy_predictions(raw_pred, target_agg)
+    if return_raw:
+        return conserved, raw_pred.astype(np.float64), valid_indices  # type: ignore[return-value]
+    return conserved, valid_indices
 
 
 def compute_nilm_metrics(

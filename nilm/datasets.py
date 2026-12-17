@@ -85,12 +85,22 @@ BLOCKED_EXTERNAL_NILM_SOURCES: list[dict[str, Any]] = [
     },
     {
         "dataset_id": "refit",
-        "dataset_name": "REFIT Electrical Load Measurements",
-        "source_url": "https://pureportal.strath.ac.uk/en/datasets/refit-electrical-load-measurements",
+        "dataset_name": "REFIT: Electrical Load Measurements (Cleaned)",
+        "source_url": "https://zenodo.org/records/5063428",
+        "secondary_url": "https://pureportal.strath.ac.uk/en/datasets/refit-electrical-load-measurements-cleaned/",
         "license": "CC BY 4.0",
         "status": "BLOCKED",
-        "access_probe_result": "Direct CSV download endpoint returned HTTP 403 Forbidden.",
-        "scope_impact": "20-house UK REFIT cross-home evaluation is not included.",
+        "access_probe_result": (
+            "Strathclyde PurePortal returned HTTP 403 Forbidden; Zenodo record 5063428 metadata "
+            "resolved (CC BY 4.0) but CSV archive transfers stalled at 0 bytes after TLS renegotiation "
+            "(curl exit 28 Operation timed out after 45009 ms)."
+        ),
+        "manual_import_supported": True,
+        "manual_import_instructions": (
+            "Download CLEAN_House1.csv, CLEAN_House2.csv, CLEAN_House3.csv manually from "
+            "https://zenodo.org/records/5063428 into data/external/refit/ and invoke nilm.refit."
+        ),
+        "scope_impact": "20-house UK REFIT individual-appliance cross-home evaluation awaits manual archive placement.",
     },
 ]
 

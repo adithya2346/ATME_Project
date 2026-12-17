@@ -207,6 +207,50 @@
           "predicted_mean_w": 331.9848
         }
       }
+    },
+    "seq2point_cnn_raw_pre_conservation": {
+      "evaluated_points": 298642,
+      "macro_mae_w": 70.7573,
+      "macro_f1": 0.5335,
+      "conservation_violations": 32,
+      "mean_aggregate_w": 955.9398,
+      "mean_unallocated_residual_w": 524.7784,
+      "unallocated_residual_share": 0.549,
+      "per_circuit": {
+        "kitchen_submeter": {
+          "mae_w": 42.1866,
+          "rmse_w": 247.3949,
+          "sae": 0.42847,
+          "on_threshold_w": 120.0,
+          "precision": 0.7119,
+          "recall": 0.4095,
+          "f1": 0.52,
+          "actual_mean_w": 56.4244,
+          "predicted_mean_w": 32.2482
+        },
+        "laundry_submeter": {
+          "mae_w": 58.7829,
+          "rmse_w": 232.149,
+          "sae": 0.692518,
+          "on_threshold_w": 100.0,
+          "precision": 0.4821,
+          "recall": 0.1112,
+          "f1": 0.1807,
+          "actual_mean_w": 60.7373,
+          "predicted_mean_w": 18.6757
+        },
+        "hvac_water_heater": {
+          "mae_w": 111.3024,
+          "rmse_w": 240.3352,
+          "sae": 0.000513,
+          "on_threshold_w": 150.0,
+          "precision": 0.8358,
+          "recall": 0.9743,
+          "f1": 0.8998,
+          "actual_mean_w": 380.4389,
+          "predicted_mean_w": 380.2437
+        }
+      }
     }
   },
   "inference_latency_ms_per_1k_points": {
@@ -216,5 +260,15 @@
   "known_limitations": [
     "Trained and evaluated chronologically on 1 residential household (UCI ID 235); cross-house generalization is unverified because UK-DALE and REDD were inaccessible.",
     "Targets are physical circuit submeters (kitchen, laundry/fridge, water heater/HVAC) plus unallocated residual rather than single plug sensors."
-  ]
+  ],
+  "capability_label": "Residential Circuit-Level Estimation (UCI ID 235)",
+  "is_individual_appliance_model": false,
+  "laundry_submeter_diagnostics": {
+    "on_threshold_w": 100.0,
+    "actual_on_fraction": 0.1166,
+    "predicted_on_fraction": 0.0269,
+    "actual_on_mean_w": 394.1,
+    "actual_on_median_w": 120.0,
+    "explanation": "Sub_metering_2 aggregates washing machine/dryer bursts with refrigerator compressor cycles (~7% ON duty cycle); short high-power washer/dryer peaks overlap with kitchen/HVAC/unallocated loads at 1-min resolution, depressing recall (0.1112) and F1 (0.1807)."
+  }
 }

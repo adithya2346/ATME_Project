@@ -233,6 +233,8 @@ export const api = {
     ),
   trainPersonalized: (token: string, bid: string) =>
     request<{ job_id: string; status: string }>(`/api/v1/personalization/${encodeURIComponent(bid)}/train`, { method: "POST" }, token),
+  rollbackPersonalized: (token: string, bid: string) =>
+    request<Record<string, unknown>>(`/api/v1/personalization/${encodeURIComponent(bid)}/rollback`, { method: "POST" }, token),
   getJob: (token: string, jobId: string) =>
     request<Record<string, unknown>>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {}, token),
   industrialAnalytics: (token: string, bid: string) =>

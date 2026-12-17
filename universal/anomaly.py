@@ -173,7 +173,42 @@ def detect_anomalies(
                 quality_note="ok",
             )
 
-    # 6. Operational anomaly: Forecast residual outliers when predicted actuals supplied
+    # 6. Operational anomaly: Sustained excessive baseload shift (rolling 48h 10th-pct > 2.0x trailing 14d baseline p10)
+    if len(valid) >= 24 * 14:
+        roll_p10_48h = valid["kwh"].rolling(48, min_periods=24).quantile(0.10)
+        base_p10_14d = valid["kwh"].rolling(24 * 14, min_periods=24 * 7).quantile(0.10).shift(48)
+        baseload_shifts = valid[(roll_p10_48h > 2.0 * np.maximum(base_p10_14d, 1.0)) & (roll_p10_48h - base_p10_14d > 2.0)]
+        for idx in baseload_shifts.index[::24][:5]:
+            _add(
+                ts_str=str(valid.loc[idx, "timestamp_utc"]),
+                severity="medium",
+                observed=float(roll_p10_48h.loc[idx]),
+                expected=float(base_p10_14d.loc[idx]),
+                method="sustained_baseload_shift",
+                anomaly_class="operational",
+                explanation=f"48h 10th-percentile baseload ({roll_p10_48h.loc[idx]:.2f} kWh/h) rose >2x over 14-day baseline ({base_p10_14d.loc[idx]:.2f} kWh/h).",
+                quality_note="ok",
+            )
+
+    # 7. Operational anomaly: Weekend waste where weekend mean exceeds weekday median by >1.15x
+    if len(valid) >= 168:
+        is_wknd = valid["ts"].dt.dayofweek >= 5
+        wkday_med = float(valid.loc[~is_wknd, "kwh"].median()) if (~is_wknd).any() else 0.0
+        wknd_high = valid[is_wknd & (valid["kwh"] > max(wkday_med * 1.15, 2.0))]
+        if wkday_med > 1.0 and len(wknd_high) >= 6:
+            peak_idx = int(wknd_high["kwh"].idxmax())
+            _add(
+                ts_str=str(valid.loc[peak_idx, "timestamp_utc"]),
+                severity="medium",
+                observed=float(valid.loc[peak_idx, "kwh"]),
+                expected=wkday_med,
+                method="weekend_load_anomaly",
+                anomaly_class="operational",
+                explanation=f"Weekend interval reached {valid.loc[peak_idx, 'kwh']:.2f} kWh against weekday median {wkday_med:.2f} kWh across {len(wknd_high)} elevated weekend hours.",
+                quality_note="ok",
+            )
+
+    # 8. Operational anomaly: Forecast residual outliers when predicted actuals supplied
     if predictions_df is not None and not predictions_df.empty and "predicted_kwh" in predictions_df.columns:
         merged = valid.merge(predictions_df[["timestamp_utc", "predicted_kwh"]], on="timestamp_utc", how="inner")
         if len(merged) >= 6:

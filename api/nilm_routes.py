@@ -29,7 +29,8 @@ from nilm.datasets import UCI_HOUSEHOLD_1MIN_CSV_GZ, UCI_SUBMETERS
 from nilm.estimation import DomainApplicabilityError, check_nilm_eligibility, run_nilm_disaggregation
 from nilm.models import EVAL_REPORT_PATH, MANIFEST_PATH
 from nilm.personalization import supported_appliance_catalog, validate_appliance_registration
-from nilm.preprocessing import InsufficientResolutionError
+from nilm.preprocessing import InsufficientResolutionError, TARGET_CIRCUITS
+from nilm.refit import REFIT_LOCAL_DIR, RefitArchiveError, list_local_refit_status, validate_and_import_refit_csv
 
 nilm_router = APIRouter(prefix="/api/v1", tags=["nilm-appliances"])
 
@@ -557,6 +558,10 @@ def get_latest_nilm(
     return {
         "building_id": bld.building_id,
         "has_nilm_run": True,
+        "capability_label": "Residential Circuit-Level Estimation (UCI ID 235)",
+        "is_individual_appliance_model": False,
+        "supported_circuit_classes": list(TARGET_CIRCUITS),
+        "data_quality_status": "insufficient_warmup" if run_row.points_analyzed < 60 else "ok",
         "run_id": run_row.run_id,
         "model_version_id": run_row.model_version_id,
         "created_at_utc": run_row.created_at_utc.isoformat(),
@@ -569,6 +574,10 @@ def get_latest_nilm(
             run_row.unallocated_residual_kwh / max(run_row.aggregate_energy_kwh, 1e-6), 4
         ),
         "is_measured": run_row.is_measured,
+        "applicability_limitations": [
+            "Trained on 1 household's grouped circuit submeters (UCI ID 235), NOT individual plug sensors.",
+            "Laundry circuit recall is low (test F1=0.1807); unallocated residual captures unmonitored appliances.",
+        ],
         "provenance_disclosure": run_row.provenance_disclosure,
         "summary_by_circuit": summary_by_circuit,
         "recommendations": run_row.recommendations_json or [],
@@ -699,3 +708,26 @@ def get_uci_benchmark_stream(
             for _, row in df.iterrows()
         ],
     }
+
+
+@nilm_router.get("/nilm/refit/status")
+def get_refit_import_status(ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+    """Report availability & manual import instructions for REFIT multi-house individual appliance dataset."""
+    return list_local_refit_status()
+
+
+@nilm_router.post("/nilm/refit/import-local")
+def import_local_refit_house(
+    house_id: str = Query(..., description="REFIT House ID (House1, House2, House3, House5)"),
+    filename: str | None = Query(default=None),
+    ctx: AuthContext = Depends(require_auth),
+) -> dict[str, Any]:
+    """Validate and inspect a user-supplied authentic REFIT CSV placed in data/external/refit/."""
+    csv_name = filename or f"CLEAN_{house_id}.csv"
+    target_path = (REFIT_LOCAL_DIR / csv_name).resolve()
+    if REFIT_LOCAL_DIR.resolve() not in target_path.parents:
+        raise HTTPException(status_code=400, detail="Invalid filename path traversal.")
+    try:
+        return validate_and_import_refit_csv(target_path, house_id=house_id, resample_seconds=60)
+    except RefitArchiveError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

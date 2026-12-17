@@ -49,6 +49,8 @@ def check_nilm_eligibility(
     return {
         "eligible": eligible,
         "status_code": "ELIGIBLE" if eligible else ("INSUFFICIENT_RESOLUTION" if sampling_interval_seconds > 60 else "DOMAIN_INCOMPATIBLE"),
+        "capability_label": "Residential Circuit-Level Estimation (UCI ID 235)",
+        "is_individual_appliance_model": False,
         "building_domain": domain,
         "sampling_interval_seconds": int(sampling_interval_seconds),
         "supported_domains": ["residential"],
@@ -56,9 +58,15 @@ def check_nilm_eligibility(
         "supported_circuit_types": list(TARGET_CIRCUITS),
         "confirmed_appliance_types": confirmed_appliance_types or [],
         "reasons": reasons,
+        "applicability_limitations": [
+            "Trained on 1 household's 3 grouped circuit submeters (UCI ID 235), NOT individual plug sensors.",
+            "Laundry circuit recall is weak (test F1=0.1807); treat as coarse circuit estimate.",
+            "Cross-house UK-DALE, REDD, and REFIT generalization is NOT verified.",
+        ],
         "provenance_disclosure": (
-            "Circuit predictions are NILM model estimates derived from aggregate 1-min active power, "
-            "NOT direct sub-meter measurements. Unattributed load is reported explicitly as unallocated_residual."
+            "Circuit predictions are NILM model estimates (Residential Circuit-Level Estimation, is_measured=false) "
+            "derived from aggregate 1-min active power, NOT direct sub-meter measurements. "
+            "Unattributed load is reported explicitly as unallocated_residual."
         ),
     }
 
@@ -181,11 +189,16 @@ def run_nilm_disaggregation(
 
     return {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "capability_label": "Residential Circuit-Level Estimation (UCI ID 235)",
+        "is_individual_appliance_model": False,
         "model_name": "nilm_seq2point_cnn_v1",
         "model_version": str(checkpoint.get("version", "1.0.0")),
         "sampling_interval_seconds": int(sampling_interval_seconds),
         "points_analyzed": int(len(eval_slice)),
+        "data_quality_status": "insufficient_warmup" if len(valid_norm) < WINDOW_SIZE else "ok",
         "insufficient_warmup_context": bool(len(valid_norm) < WINDOW_SIZE),
+        "supported_circuit_classes": list(TARGET_CIRCUITS),
+        "applicability_limitations": eligibility["applicability_limitations"],
         "aggregate_energy_kwh": round(total_agg_kwh, 4),
         "disaggregated_energy_kwh": round(sum(circuit_totals_kwh.values()), 4),
         "unallocated_residual_kwh": round(residual_total_kwh, 4),

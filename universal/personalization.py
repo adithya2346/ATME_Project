@@ -222,6 +222,7 @@ def personalize_and_evaluate_building(
         local_booster.save_model(str(model_path))
         artifact_sha = hashlib.sha256(model_path.read_bytes()).hexdigest()
 
+    rel_or_abs = str(model_path.relative_to(REPO_ROOT)) if model_path.is_relative_to(REPO_ROOT) else str(model_path)
     registry_entry = {
         "building_id": building_id,
         "evaluated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -233,7 +234,7 @@ def personalize_and_evaluate_building(
         "global_metrics": global_metrics,
         "personalized_metrics": chosen_metrics,
         "mae_improvement_pct": improvement_pct,
-        "active_model_path": str(model_path.relative_to(REPO_ROOT)) if promoted else prior_active,
+        "active_model_path": rel_or_abs if promoted else prior_active,
         "rollback_model_path": prior_active,
         "artifact_sha256": artifact_sha,
     }
@@ -241,3 +242,54 @@ def personalize_and_evaluate_building(
         meta_path.write_text(json.dumps(registry_entry, indent=2), encoding="utf-8")
 
     return registry_entry
+
+
+def rollback_personalized_model(
+    building_id: str,
+    artifacts_dir: Path = PERSONALIZED_DIR,
+) -> dict[str, Any]:
+    """Roll back active personalized model to prior validated artifact or universal global fallback."""
+    safe_bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in building_id)
+    meta_path = artifacts_dir / f"{safe_bid}_registry.json"
+    if not meta_path.exists():
+        return {
+            "building_id": building_id,
+            "rolled_back": False,
+            "lifecycle_status": "UNIVERSAL_GLOBAL",
+            "strategy": "universal_global_model",
+            "message": "No personalized registry exists; building already uses Universal Global Model.",
+        }
+
+    reg = json.loads(meta_path.read_text(encoding="utf-8"))
+    prior_path = reg.get("rollback_model_path")
+    current_active = reg.get("active_model_path")
+    prior_candidate = Path(str(prior_path)) if prior_path else None
+    has_prior = bool(
+        prior_candidate is not None
+        and (prior_candidate.exists() or (REPO_ROOT / str(prior_path)).exists())
+    )
+
+    reg["rolled_back_at_utc"] = datetime.now(timezone.utc).isoformat()
+    reg["previous_active_model_path"] = current_active
+    if has_prior:
+        reg["active_model_path"] = prior_path
+        reg["rollback_model_path"] = None
+        reg["lifecycle_status"] = "ROLLED_BACK_TO_PRIOR"
+        reg["strategy"] = "personalized_prior_restored"
+        reg["promoted"] = True
+    else:
+        reg["active_model_path"] = None
+        reg["rollback_model_path"] = None
+        reg["lifecycle_status"] = "ROLLED_BACK_TO_GLOBAL"
+        reg["strategy"] = "universal_global_model"
+        reg["promoted"] = False
+
+    meta_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+    return {
+        "building_id": building_id,
+        "rolled_back": True,
+        "lifecycle_status": reg["lifecycle_status"],
+        "strategy": reg["strategy"],
+        "active_model_path": reg["active_model_path"],
+        "previous_active_model_path": current_active,
+    }

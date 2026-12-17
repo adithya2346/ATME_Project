@@ -57,7 +57,7 @@ from universal.classification import CATEGORIES, CLASSIFIER_PATH, classify_build
 from universal.forecasting import UNIVERSAL_FEATURE_COLUMNS, UniversalForecaster, compute_universal_features_for_building
 from universal.industrial import compute_industrial_facility_analytics
 from universal.optimization import TariffConfig, generate_domain_recommendations
-from universal.personalization import PERSONALIZED_DIR, assess_building_eligibility, personalize_and_evaluate_building
+from universal.personalization import PERSONALIZED_DIR, assess_building_eligibility, personalize_and_evaluate_building, rollback_personalized_model
 from universal.preprocessing import normalize_power_to_energy
 from universal.provenance import resolve_server_provenance_class
 
@@ -995,6 +995,29 @@ def v1_train_personalized(
         get_database_url(),
     )
     return {"job_id": job_id, "building_id": bld.building_id, "status": "queued"}
+
+
+@v1_router.post("/personalization/{building_id}/rollback")
+def v1_rollback_personalized(
+    building_id: str,
+    ctx: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_pg_session),
+) -> dict[str, Any]:
+    bld = _get_org_building(session, building_id, ctx)
+    res = rollback_personalized_model(bld.building_id)
+    if res.get("rolled_back") and res.get("strategy") == "universal_global_model":
+        bld.forecasting_level = min(bld.forecasting_level, 2)
+    session.add(
+        AuditEvent(
+            organization_id=ctx.org_id,
+            actor_id=ctx.actor_id,
+            action="rollback_personalized_model",
+            resource=bld.building_id,
+            outcome=str(res.get("lifecycle_status", "ok")),
+        )
+    )
+    session.flush()
+    return res
 
 
 @v1_router.get("/industrial/{building_id}/analytics")

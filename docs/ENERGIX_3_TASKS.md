@@ -27,4 +27,4 @@ Branch: `feat/energix-universal-intelligence` (from `feat/realtime-forecasting` 
 | Phase B6 | NILM PostgreSQL & FastAPI Integration | VERIFIED | Alembic `0002_part_b_nilm` applied; `/api/v1/appliances*` & `/api/v1/nilm/*` verified (`tests/test_nilm_part_b.py`: `7 passed`). |
 | Phase B7 | Appliance Intelligence Frontend Views | VERIFIED | `frontend/` `Appliance Intelligence` view built (`tsc` + `vite build`) and live Chrome DevTools verified (`INSUFFICIENT_RESOLUTION` block + `NILM ESTIMATE` flow). |
 | Gate B | Part B Independent Release Gate | VERIFIED | Signed off in `docs/PART_B_VERIFICATION.md`. |
-| Phase 13-16 | Docs, CI/CD, Final Audit, PR | VERIFIED | `README.md`, `docs/ENERGIX_3_ARCHITECTURE.md`, `docs/ENERGIX_3_VERIFICATION.md`, `requirements.txt` (`pip check`), `.github/workflows/ci.yml` updated. |
+| Phase 13-16 | Docs, CI/CD, Final Audit, PR | VERIFIED | Added `facility_registry.json` (72 unique facilities), `PostgresRealtimeStore` + Alembic `0003`, personalization `/rollback`, baseload/weekend anomalies, `nilm/refit.py` local importer, RAW vs CLAMPED NILM audit, and `tests/test_scientific_audit_gates.py`. |
