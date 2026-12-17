@@ -1115,15 +1115,30 @@ def v1_generate_forecast(
             origin_dt = origin_dt.astimezone(timezone.utc)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Forecast origin must be an ISO timestamp with timezone.") from exc
-    history_query = select(EnergyReading).where(
+    now_dt = datetime.now(timezone.utc)
+    avail_cutoff = origin_dt if origin_dt is not None else now_dt
+    sub_stmt = select(
+        EnergyReading.timestamp_utc.label("ts"),
+        func.max(EnergyReading.revision).label("max_rev"),
+    ).where(
         EnergyReading.building_id == bld.building_id,
-        EnergyReading.is_latest.is_(True),
         EnergyReading.mode == body.mode,
+        EnergyReading.available_at_utc <= avail_cutoff,
     )
     if origin_dt is not None:
-        history_query = history_query.where(EnergyReading.timestamp_utc <= origin_dt)
+        sub_stmt = sub_stmt.where(EnergyReading.timestamp_utc <= origin_dt)
+    sub = sub_stmt.group_by(EnergyReading.timestamp_utc).subquery()
+
     rows = session.scalars(
-        history_query.order_by(EnergyReading.timestamp_utc.asc())
+        select(EnergyReading)
+        .join(
+            sub,
+            (EnergyReading.building_id == bld.building_id)
+            & (EnergyReading.mode == body.mode)
+            & (EnergyReading.timestamp_utc == sub.c.ts)
+            & (EnergyReading.revision == sub.c.max_rev),
+        )
+        .order_by(EnergyReading.timestamp_utc.asc())
     ).all()
     if not rows:
         raise HTTPException(status_code=409, detail="AWAITING DATA: No historical readings ingested for this building.")
@@ -1148,7 +1163,7 @@ def v1_generate_forecast(
     last_obs_utc = rows[-1].timestamp_utc.astimezone(timezone.utc)
     if origin_dt is None:
         origin_dt = last_obs_utc
-    target_dts = [origin_dt + timedelta(hours=h) for h in range(1, 25)]
+    target_dts = [last_obs_utc + timedelta(hours=h) for h in range(1, 25)]
     target_strs = [format_utc(dt) for dt in target_dts]
     tz = resolve_timezone(bld.timezone, mode="live")
 
@@ -1234,6 +1249,27 @@ def v1_generate_forecast(
     next_ver = int(existing_ver or 0) + 1
     run_id = uuid.uuid4().hex
     degraded = not elig.eligible_for_global
+    fp_payload = {
+        "building_id": bld.building_id,
+        "mode": body.mode,
+        "origin_utc": format_utc(origin_dt),
+        "model_artifact": model_used,
+        "building_category": bld.building_category,
+        "floor_area_m2": bld.floor_area_m2,
+        "readings": [
+            (
+                format_utc(r.timestamp_utc),
+                round(float(r.energy_kwh), 6),
+                None if r.temperature_c is None else round(float(r.temperature_c), 4),
+                int(r.revision),
+            )
+            for r in rows
+        ],
+    }
+    input_fingerprint = hashlib.sha256(
+        json.dumps(fp_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
     run = ForecastRun(
         run_id=run_id,
         building_id=bld.building_id,
@@ -1243,10 +1279,10 @@ def v1_generate_forecast(
         forecast_origin_local=format_local(origin_dt, tz),
         target_date_local=target_dts[0].astimezone(tz).date().isoformat(),
         generated_at_utc=datetime.now(timezone.utc),
-        data_as_of_utc=rows[-1].available_at_utc,
+        data_as_of_utc=max(r.available_at_utc for r in rows),
         model_artifact=model_used,
         model_training_cutoff="chronological_universal_v3",
-        input_fingerprint=f"pg_{len(hist_df)}_{format_utc(origin_dt)}",
+        input_fingerprint=input_fingerprint,
         history_hours=len(hist_df),
         degraded=degraded,
         status="degraded" if degraded else "completed",

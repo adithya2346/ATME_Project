@@ -12,7 +12,8 @@ import pandas as pd
 
 from realtime.config import RealtimeConfig
 from realtime.inference import generate_forecast_for_building
-from realtime.storage import ReadingWriteItem, RealtimeStorage
+from realtime.ingestion import ingest_readings_payload
+from realtime.storage import RealtimeStorage
 from realtime.time_utils import BDG2_HOG_STANDARD_TZ, format_utc, parse_bdg2_naive_timestamp
 
 logger = logging.getLogger(__name__)
@@ -69,8 +70,12 @@ class ReplayController:
             raise ReplayError(f"Invalid replay date format (expected YYYY-MM-DD): {exc}") from exc
         if ed < sd:
             raise ReplayError("Replay end_date must be >= start_date.")
-        if sd.isoformat() < "2016-01-15" or ed.isoformat() > "2017-12-31":
-            raise ReplayError("Replay dates must fall within BDG2 verified range 2016-01-15 through 2017-12-31.")
+        if sd.isoformat() < "2017-12-01" or ed.isoformat() > "2017-12-31":
+            raise ReplayError(
+                "Replay dates before 2017-12-01 overlap the evaluation model training window "
+                "(evaluation cutoff 2017-12-01T23:00:00); select dates between 2017-12-01 and 2017-12-31.",
+                status_code=400,
+            )
         return s, e
 
     def _ensure_initialized(
@@ -102,22 +107,30 @@ class ReplayController:
         start_str = format_utc(start_utc)
 
         warmup_rows = df[(df["utc_str"] >= warmup_start_str) & (df["utc_str"] < start_str)]
-        items = [
-            ReadingWriteItem(
-                building_id=str(row.building_id),
-                mode="replay",
-                timestamp_utc=str(row.utc_str),
-                kwh=float(row.kwh) if pd.notna(row.kwh) else 0.0,
-                temp_c=None if pd.isna(row.temp_c) else float(row.temp_c),
-                received_at_utc=str(row.utc_str),
-                available_at_utc=str(row.utc_str),
-                source="bdg2_warmup",
-                quality_flag="ok",
-            )
+        raw_items = [
+            {
+                "building_id": str(row.building_id),
+                "timestamp": str(row.utc_str),
+                "kwh": float(row.kwh) if pd.notna(row.kwh) else 0.0,
+                "temp_c": None if pd.isna(row.temp_c) else float(row.temp_c),
+                "available_at_utc": str(row.utc_str),
+                "source": "bdg2_warmup",
+                "quality_flag": "ok",
+            }
             for row in warmup_rows.itertuples(index=False)
             if pd.notna(row.kwh)
         ]
-        self.storage.ingest_readings(items)
+        batch_limit = max(1, int(self.config.max_batch_size))
+        for offset in range(0, len(raw_items), batch_limit):
+            ingest_readings_payload(
+                self.storage,
+                raw_items[offset : offset + batch_limit],
+                self.config,
+                mode="replay",
+                allow_replay=True,
+                now_fn=lambda dt=start_utc: dt,
+                future_tolerance_seconds=365 * 86400,
+            )
 
         initial_sim_utc = format_utc(start_utc - timedelta(hours=1))
         new_state = {
@@ -210,22 +223,28 @@ class ReplayController:
                 sim_str = format_utc(sim_dt)
                 tick_rows = df[df["utc_str"] == sim_str]
 
-                items = [
-                    ReadingWriteItem(
-                        building_id=str(row.building_id),
-                        mode="replay",
-                        timestamp_utc=sim_str,
-                        kwh=float(row.kwh),
-                        temp_c=None if pd.isna(row.temp_c) else float(row.temp_c),
-                        received_at_utc=sim_str,
-                        available_at_utc=sim_str,
-                        source="bdg2_replay",
-                        quality_flag="ok",
-                    )
+                raw_tick = [
+                    {
+                        "building_id": str(row.building_id),
+                        "timestamp": sim_str,
+                        "kwh": float(row.kwh),
+                        "temp_c": None if pd.isna(row.temp_c) else float(row.temp_c),
+                        "available_at_utc": sim_str,
+                        "source": "bdg2_replay",
+                        "quality_flag": "ok",
+                    }
                     for row in tick_rows.itertuples(index=False)
                     if pd.notna(row.kwh)
                 ]
-                self.storage.ingest_readings(items)
+                if raw_tick:
+                    ingest_readings_payload(
+                        self.storage,
+                        raw_tick,
+                        self.config,
+                        mode="replay",
+                        allow_replay=True,
+                        now_fn=lambda dt=sim_dt: dt,
+                    )
 
                 local_sim = sim_dt.astimezone(BDG2_HOG_STANDARD_TZ)
                 if local_sim.hour == 23:
