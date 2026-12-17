@@ -1,134 +1,69 @@
-# AI-based energy consumption forecasting and optimization (ENERGIX AI)
+# ENERGIX AI 3.0 — Universal Energy Forecasting and Appliance Intelligence Platform
 
-Complete integrated **Member 1 (Data + LightGBM Forecasting)**, **Member 2 (FastAPI Backend + Recommendation Engine)**, and **Member 3 (Streamlit Dashboard + Pitch)** platform for our three-person campus-energy hackathon.
+Full-stack multi-domain electricity forecasting, anomaly detection, optimization, PostgreSQL persistence, and Non-Intrusive Load Monitoring (NILM) platform built upon the preserved ENERGIX AI baseline.
 
-- **Implementation status:** All three modules (`data/` + `model/`, `api/` + `recommend/`, `dashboard/` + `docs/`) are implemented, integrated, and verified end-to-end.
-- **Dataset:** Building Data Genome Project 2 (BDG2) — cleaned electricity (`2016–2017`, `52,632` hourly observations), site `Hog` (`US/Central`), three educational buildings (`Hog_education_Casandra`, `Hog_education_Donnie`, `Hog_education_Jewel`). **This is historical external-site data, not live ATME campus meter data.**
-- **Forecast & evaluation dates:** Evaluation covers **December 2–31, 2017** (`720` hours/building). Forecast origin is **2017-12-31 23:00 local standard time**; the next 24-hour forecast window is **January 1, 2018**, not today's date.
-- **Forecasting accuracy:** LightGBM MAPE **9.673%** vs weekly seasonal baseline **11.887%** — a relative forecasting error reduction of **18.63%**. Forecasts alone do **not** prove measured electricity consumption savings.
+- **Preserved Historical Benchmark (2016–2017 Hog BDG2 Education):** LightGBM MAPE **9.673%** vs Weekly Seasonal Baseline **11.887%** (`18.63%` relative error reduction on Dec 2–31, 2017 holdout; NOT measured energy savings).
+- **Part A Universal Multi-Domain Stack (`universal/`):** Supports Residential, Commercial, Education, and Industrial buildings across `1,271,429` canonical hourly rows (`72` verified cohort facilities + `1,180`-building site-disjoint classifier). Zero-shot Unseen WAPE **10.641%** (MASE **0.6957**) vs Weekly Baseline **15.296%**. Dedicated Industrial model reduces MAE by **4.0%** vs Global and **34.9%** vs Baseline on industrial test data.
+- **Part B 1-Minute NILM (`nilm/`):** Causal CPU PyTorch `CausalSeq2PointCNN` trained chronologically on **2,075,259** 1-minute observations (`uci_household_power_nilm`, CC BY 4.0): Test Macro MAE **70.755 W** vs Empirical Baseline **103.414 W**, **0** energy conservation violations across `298,642` test points, explicit `unallocated_residual`, `is_measured = false` provenance, and hard `422 INSUFFICIENT_RESOLUTION` / `DOMAIN_INCOMPATIBLE` safeguards. UK-DALE, MIT REDD, and REFIT were inaccessible without credentials/mirrors and are marked `BLOCKED`.
+- **PostgreSQL + FastAPI + React/Vite UI:** Dockerized PostgreSQL 16 + Alembic migrations (`0001_initial_part_a`, `0002_part_b_nilm`), multi-tenant JWT & SHA-256 org-scoped API keys (`/api/v1/*`), React + Vite + TypeScript UI (`frontend/`), and preserved Streamlit reference (`dashboard/`).
 
-## Setup and execution
+> **Honest Scope Disclosures:** External datasets (BDG2, UCI ID 235, UCI ID 851) are historical records, NOT live ATME campus meter hardware. Physical submeter plugs and real-time campus meter feeds remain unverified in hardware. Fake sample data fallbacks (`SAMPLE_*`) were permanently removed in Phase 1.
 
-Python **3.11** is required. On a fresh clone, the backend and dashboard run directly from the committed verified artifacts in `data/` without re-downloading the raw BDG2 dataset. On Windows:
+## Setup and Execution (Python 3.11 + PostgreSQL 16 + Node 22)
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m pip check
-python -m pytest -v
-```
-
-### One-command full-stack launch (Windows)
-
-```powershell
-.\start_app.ps1
-```
-
-This verifies Python 3.11 and required dependencies, checks that ports `8000` and `8501` are free without killing unrelated processes, starts FastAPI, waits for backend readiness, launches Streamlit, and cleanly shuts down both processes on exit (`Ctrl+C`).
-
-### Individual startup commands
-
-1. **FastAPI backend** (`http://127.0.0.1:8000`, Swagger UI at `http://127.0.0.1:8000/docs`):
+1. **Start PostgreSQL 16 & run Alembic migrations:**
    ```powershell
-   python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+   docker compose up -d
+   python -m alembic upgrade head
    ```
-2. **Streamlit dashboard** (`http://127.0.0.1:8501`):
+   Default local connection URL (`docker-compose.yml`): `postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix` (override via `ENERGIX_DATABASE_URL`).
+
+2. **Install Python dependencies & run full test suite:**
    ```powershell
-   python -m streamlit run dashboard/app.py --server.port 8501
+   uv venv --python 3.11 model/.venv
+   uv pip install --python model/.venv/Scripts/python.exe -r requirements.txt
+   uv pip check --python model/.venv/Scripts/python.exe
+   .\model\.venv\Scripts\python.exe -m pytest -v
    ```
-3. **Optional Member 1 pipeline regeneration** (uses cached `data/raw/` when present or downloads BDG2 when absent):
+   Or using standard `pip`: `py -3.11 -m venv .venv && .\.venv\Scripts\Activate.ps1 && pip install -r requirements.txt && pip check && pytest -v`.
+
+3. **Start FastAPI backend & React TypeScript UI (`frontend/`):**
    ```powershell
-   python -m model.run
-   python -m pytest model/tests -v
+   # Terminal 1: FastAPI (http://127.0.0.1:8000, Swagger UI at /docs)
+   .\model\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+
+   # Terminal 2: React Vite UI (http://127.0.0.1:5173)
+   cd frontend; npm install; npm run dev -- --host 127.0.0.1 --port 5173
+   ```
+   Legacy single-command Streamlit + FastAPI launch remains preserved via `.\start_app.ps1`.
+
+4. **Optional Training Pipelines:**
+   ```powershell
+   .\model\.venv\Scripts\python.exe -m model.run                # Preserved legacy Hog BDG2 pipeline
+   .\model\.venv\Scripts\python.exe -m universal.forecasting  # Part A Universal + Industrial models
+   .\model\.venv\Scripts\python.exe -m nilm.models            # Part B CausalSeq2PointCNN 1-min NILM
    ```
 
-If using `uv`:
-
-```powershell
-uv venv --python 3.11 model/.venv
-uv pip install --python model/.venv/Scripts/python.exe -r requirements.txt
-uv pip check --python model/.venv/Scripts/python.exe
-.\model\.venv\Scripts\python.exe -m pytest -v
-.\start_app.ps1
-```
-
-On Linux/macOS use `python3.11 -m venv .venv` and `source .venv/bin/activate`.
-Run commands from the repository root. The integrated stack uses NumPy, pandas, SciPy, CPU LightGBM, FastAPI, Uvicorn, Pydantic, httpx, Streamlit, Plotly, Requests, and pytest. No GPU, paid API, or external database is required.
-
-## Ownership, architecture and directory structure
-
-Member 1 owns only `data/`, `model/`, `README.md`, and `requirements.txt`.
-The API/recommendation engine belongs to Member 2; the dashboard/pitch belongs to Member 3.
-
-```mermaid
-flowchart LR
-    A[BDG2 or labelled synthetic data] --> B[Hourly cleaning and provenance]
-    B --> C[Past-only features]
-    C --> D[Train and validation selection]
-    D --> E[Frozen daily test forecasts]
-    E --> F[Fair metrics vs weekly baseline]
-    E --> G[Separate deployment refit]
-    G --> H[24 future hours per building]
-    F --> I[Validated integration files]
-    H --> I
-    I --> J[Member 2 FastAPI + Recommendations]
-    J --> K[Member 3 Streamlit Dashboard]
-```
+## Architecture & Key Directories
 
 ```text
-.github/workflows/ci.yml       Python 3.11 CI: pip check, contracts, SHA-256, pytest
-start_app.ps1                  one-command Windows startup for FastAPI + Streamlit
+.github/workflows/ci.yml       Python 3.11 + PostgreSQL 16 + Alembic + Pytest + React Vite CI
+docker-compose.yml             Local PostgreSQL 16 container (energix)
+alembic/versions/              Schema migrations: 0001_initial_part_a, 0002_part_b_nilm
+db/                            SQLAlchemy 2.x ORM models, session readiness, repositories, SQLite migrator
+universal/                     Part A datasets, preprocessing, classifier, LightGBM/Ridge forecaster, industrial, anomaly, optimization
+nilm/                          Part B 1-min dataset registry, preprocessing, PyTorch CausalSeq2PointCNN, estimation & personalization
 api/
-  main.py                      FastAPI app, strict source/SHA-256/run_id checks, CORS, endpoints
-dashboard/
-  app.py                       Streamlit + Plotly single-screen dashboard
-  data_access.py               case-insensitive API client, header verification, offline fallback
-  sample_data/                 labelled offline sample fixtures
-  tests/                       dashboard data-access and header verification tests
-docs/
-  ARCHITECTURE.md              system and sequence diagrams
-  DEMO_SCRIPT.md               2-minute live hackathon demo script
-  PITCH_OUTLINE.md             5-slide hackathon pitch outline
-recommend/
-  config.py                    configurable illustrative tariff, CO2 factor, and rule thresholds
-  engine.py                    4 explainable rules, DST-artifact guard, non-overlapping bounds
-  rules.py                     public rules interface re-exporting engine rules
-  savings.py                   validated energy, INR cost, and CO2 calculation helpers
-tests/
-  test_api.py                  API endpoint unit tests
-  test_recommendations.py      recommendation rule and savings unit tests
-  test_integration.py          end-to-end Member 1 + Member 2 integration and security tests
-data/
-  get_data.py                  acquisition, caching, source validation and synthetic generation
-  raw/                         ignored original downloads and selected source CSVs
-  clean.csv                    cleaned hourly observations
-  forecast.csv                 frozen test predictions plus future predictions
-  metrics.json                 two measured MAPE percentages
-  source.json                  authenticity, status, forecast origin and checksums
-  quality_report.md            source, quality statistics, policies and limitations
-model/
-  config.py                    constants and atomic writes
-  clean.py                     cleaning, provenance, outlier flags and chronological splits
-  features.py                  target-relative lags and origin-aware rolling means
-  train.py                     validation selection and separate deployment refit
-  evaluate.py                  comparable MAPE, MAE and RMSE
-  predict.py                   daily batches and fallback chain
-  validate.py                  exact integration contract checks
-  run.py                       one-command pipeline and staged publication
-  sample.py                    explicitly unverified initial integration fixtures
-  tests/                       unit, leakage, forecast, schema and integration tests
-  artifacts/
-    evaluation.json            detailed overall and building-level metrics
-    evaluation_model.txt       frozen pre-test model
-    model.txt                  deployment model fitted on all eligible history
-    features.json              ordered features, building encoding and availability rules
-    training_metadata.json     split boundaries, selection evidence, parameters, versions and timing
-    data_provenance.csv         original actuals, imputation states and availability times
-    test_predictions.csv       frozen test predictions, baselines, methods and origins
-    future_predictions.csv     deployment predictions and fallback diagnostics
-    quality.json               machine-readable quality findings
-  PLAN.md                      decisions and phase verification ledger
+  main.py                      FastAPI app, CORS, preserved legacy routes + router mounts
+  realtime_routes.py           Mode A/B/C replay & realtime endpoints
+  v1_routes.py                 Multi-org auth, PostgreSQL CRUD, ingestion, forecast/personalization jobs, optimization
+  nilm_routes.py               Authenticated /api/v1/appliances* & /api/v1/nilm/* endpoints
+frontend/                      React 18 + Vite + TypeScript + Tailwind SPA (11 pages incl. Appliance Intelligence)
+dashboard/                     Preserved Streamlit + Plotly dashboard (strictly fails closed without fake sample data)
+recommend/                     Tariff assumptions, 4-rule optimization engine & validated savings helpers
+docs/                          Architecture, Task Ledger, Part A & Part B Verification Gates, Pre-upgrade Audit
+data/ & model/                 Preserved Member 1 Hog BDG2 datasets, contracts, and SHA-256 verified models
+tests/                         API, recommendation, real-time, PostgreSQL, Part A Universal, and Part B NILM suites
 ```
 
 ## Dataset, attribution and acquisition modes

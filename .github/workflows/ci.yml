@@ -13,6 +13,26 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: energix
+          POSTGRES_PASSWORD: energix_dev_change_me
+          POSTGRES_DB: energix
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd="pg_isready -U energix -d energix"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      ENERGIX_DATABASE_URL: postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix
+      ENERGIX_TEST_DATABASE_URL: postgresql+psycopg://energix:energix_dev_change_me@127.0.0.1:5432/energix
+      ENERGIX_JWT_SECRET: ci-test-jwt-secret-key-do-not-use-in-prod-32bytes
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -30,6 +50,9 @@ jobs:
 
       - name: Verify dependency compatibility
         run: python -m pip check
+
+      - name: Apply Alembic migrations against PostgreSQL 16
+        run: python -m alembic upgrade head
 
       - name: Verify committed data contracts and model artifact checksums
         run: |
@@ -63,8 +86,26 @@ jobs:
               if rel_path.endswith(".txt"):
                   booster = lgb.Booster(model_file=rel_path)
                   assert booster.num_trees() > 0
-          print(f"Verified contracts ({len(clean)} clean, {len(forecast)} forecast) and {len(repro)} SHA-256 digests.")
+
+          nilm_manifest = json.loads(Path("nilm/artifacts/nilm_manifest.json").read_text(encoding="utf-8"))
+          cnn_raw = Path(nilm_manifest["artifact_path"]).read_bytes()
+          assert hashlib.sha256(cnn_raw).hexdigest() == nilm_manifest["artifact_sha256"]
+          print(f"Verified legacy + Part B contracts ({len(clean)} clean, {len(forecast)} forecast) & SHA-256 digests.")
           PY
 
-      - name: Run full pytest suite (Member 1 + Member 2 + integration)
+      - name: Run full pytest suite (Legacy + Realtime + Part A + Part B)
         run: python -m pytest -v
+
+      - name: Set up Node.js and verify React frontend build
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install and build React TypeScript frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc -b
+          npm run build
