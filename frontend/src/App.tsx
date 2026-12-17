@@ -213,7 +213,11 @@ function Workspace({
         )}
 
         {ws.loadingBuilding && (
-          <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-2xl border border-hairline bg-card/60 px-4 py-2.5 text-xs text-muted-foreground">
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-4 right-4 z-40 pointer-events-none flex items-center gap-2 rounded-2xl border border-hairline bg-card/95 px-4 py-2.5 text-xs text-muted-foreground shadow-sm"
+          >
             <Loader2 className="size-3.5 animate-spin text-glow" aria-hidden="true" />
             <span>Loading telemetry, forecasts &amp; appliance state for {selectedBuilding?.display_name || selectedBid}…</span>
           </div>

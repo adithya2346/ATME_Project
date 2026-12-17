@@ -146,35 +146,37 @@ export default function OverviewPage({
           </div>
         </div>
 
-        <div className="glass-panel rounded-2xl p-5 lg:col-span-7">
+        <div className="glass-panel rounded-2xl p-5 lg:col-span-7 flex flex-col">
           <div className="mb-3">
             <h2 className="text-sm font-semibold text-foreground">Observed History &amp; Day-Ahead Forecast</h2>
             <p className="text-xs text-muted-foreground">
               Last 48 observed hourly intervals paired with causal 24h projections (kWh).
             </p>
           </div>
-          {chartData.length ? (
-            <RechartsEnergyChart
-              data={chartData}
-              height={260}
-              title="Observed History and Day-Ahead Forecast"
-              downloadFilename={`${selectedBuilding?.building_id || "building"}-overview-series.csv`}
-            />
-          ) : (
-            <EmptyState
-              title="No telemetry readings for this facility"
-              description="Select a building with readings or import verified historical data from Buildings & Import."
-              action={
-                <button
-                  type="button"
-                  onClick={onOpenBuildings}
-                  className="min-h-[36px] rounded-xl border border-hairline bg-surface px-3.5 py-1.5 text-xs text-foreground hover:border-glow/40"
-                >
-                  Open Buildings &amp; Import
-                </button>
-              }
-            />
-          )}
+          <div className="min-h-[325px] flex flex-col justify-center">
+            {chartData.length ? (
+              <RechartsEnergyChart
+                data={chartData}
+                height={260}
+                title="Observed History and Day-Ahead Forecast"
+                downloadFilename={`${selectedBuilding?.building_id || "building"}-overview-series.csv`}
+              />
+            ) : (
+              <EmptyState
+                title="No telemetry readings for this facility"
+                description="Select a building with readings or import verified historical data from Buildings & Import."
+                action={
+                  <button
+                    type="button"
+                    onClick={onOpenBuildings}
+                    className="min-h-[36px] rounded-xl border border-hairline bg-surface px-3.5 py-1.5 text-xs text-foreground hover:border-glow/40"
+                  >
+                    Open Buildings &amp; Import
+                  </button>
+                }
+              />
+            )}
+          </div>
         </div>
       </div>
 
