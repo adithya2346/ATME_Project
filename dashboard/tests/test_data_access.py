@@ -455,3 +455,54 @@ def test_data_source_labels():
     assert da.data_source_label(da.DATA_SOURCE_OFFLINE) == "OFFLINE"
     assert da.data_source_label(da.DATA_SOURCE_SAMPLE) == "SAMPLE"
     assert da.data_source_label(da.DATA_SOURCE_UNKNOWN) == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected_verified", "expected_mode", "expected_status"),
+    [
+        (
+            {"x-metrics-verified": "true", "x-data-mode": "real", "x-training-status": "completed"},
+            True,
+            "real",
+            "completed",
+        ),
+        (
+            {"X-METRICS-VERIFIED": "TRUE", "X-DATA-MODE": "REAL", "X-TRAINING-STATUS": "COMPLETED"},
+            True,
+            "REAL",
+            "COMPLETED",
+        ),
+        (
+            {"X-Metrics-Verified": "True", "x-Data-Mode": "real", "X-training-status": "completed"},
+            True,
+            "real",
+            "completed",
+        ),
+        ({}, False, da.DATA_SOURCE_UNKNOWN, da.DATA_SOURCE_UNKNOWN),
+        (
+            {"x-metrics-verified": "false", "x-data-mode": "real", "x-training-status": "completed"},
+            False,
+            "real",
+            "completed",
+        ),
+    ],
+)
+def test_metrics_header_case_insensitivity_and_missing_false(
+    monkeypatch, tmp_path, headers, expected_verified, expected_mode, expected_status
+):
+    _isolate_local_paths(monkeypatch, tmp_path)
+    response = _FakeResponse(
+        json_data={"mape": 9.67279481420204, "baseline_mape": 11.88684802549154},
+        headers=headers,
+    )
+    monkeypatch.setattr(da.requests, "get", _fake_get(response))
+
+    result = da.get_metrics()
+
+    assert result.verified is expected_verified
+    assert result.data_mode == expected_mode
+    assert result.training_status == expected_status
+    if expected_verified:
+        assert result.warnings == []
+    else:
+        assert any("not verified" in w.lower() for w in result.warnings)
