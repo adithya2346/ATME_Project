@@ -228,7 +228,7 @@ def render_historical_chart(df: pd.DataFrame, historical: pd.DataFrame, future: 
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
         hovermode="x unified",
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.caption(
         "Historical evaluation period: December 2–31, 2017. Future actual consumption is "
         "unavailable and is not plotted."
@@ -264,7 +264,7 @@ def render_forecast_chart(future: pd.DataFrame, summary: dict) -> None:
         yaxis_title="Predicted energy (kWh)",
         showlegend=False,
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.caption("Red bar = predicted peak hour.")
 
 
@@ -386,7 +386,7 @@ def main() -> None:
     with st.sidebar:
         st.markdown("### Controls")
         building_id = st.selectbox("Select building", buildings_result.buildings, index=0)
-        if st.button("Refresh data", use_container_width=True):
+        if st.button("Refresh data", width="stretch"):
             st.cache_data.clear()
             st.rerun()
         st.caption(f"Backend: `{da.API_BASE_URL}`")

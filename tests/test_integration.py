@@ -348,3 +348,64 @@ def test_crlf_source_checksum_accepts_lf_checkout(
     monkeypatch.setattr(api_main, "SOURCE_JSON_PATH", src)
     resp = client.get("/forecast", params={"building_id": "B1"})
     assert resp.status_code == 200
+
+
+def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+    import subprocess
+    import sys
+    import time
+
+    dashboard_dir = str((Path(__file__).resolve().parents[1] / "dashboard").resolve())
+    if dashboard_dir not in sys.path:
+        sys.path.insert(0, dashboard_dir)
+    import data_access as da  # noqa: E402
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", str(port)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        base_url = f"http://127.0.0.1:{port}"
+        for _ in range(40):
+            try:
+                import requests
+
+                if requests.get(f"{base_url}/", timeout=1.0).status_code == 200:
+                    break
+            except Exception:
+                time.sleep(0.25)
+        else:
+            raise RuntimeError("Live uvicorn test server failed to start")
+
+        monkeypatch.setattr(da, "API_BASE_URL", base_url)
+        bld = da.get_buildings()
+        assert bld.buildings == EXPECTED_BUILDINGS
+        assert bld.data_source == "real"
+
+        met = da.get_metrics()
+        assert met.verified is True
+        assert met.data_mode == "real"
+        assert met.training_status == "completed"
+        assert met.mape == pytest.approx(9.67279481420204)
+        assert met.baseline_mape == pytest.approx(11.88684802549154)
+
+        fc = da.get_forecast("Hog_education_Casandra")
+        assert fc.data_source == "real"
+        assert len(fc.df) == 744
+
+        recs = da.get_recommendations("Hog_education_Casandra")
+        assert recs.data_source == "real"
+        assert len(recs.recommendations) == 2
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()

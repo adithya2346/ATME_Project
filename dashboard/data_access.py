@@ -208,7 +208,7 @@ def _api_get(path: str, params: dict | None = None) -> tuple[object | None, dict
     except requests.exceptions.RequestException as exc:  # pragma: no cover - defensive
         return None, {}, f"Request to {url} failed: {exc}"
 
-    headers = {str(k): str(v) for k, v in response.headers.items()}
+    headers = {str(k).lower(): str(v) for k, v in response.headers.items()}
 
     if response.status_code >= 400:
         return None, headers, f"Backend returned HTTP {response.status_code}: {_extract_detail(response)}"
@@ -527,13 +527,14 @@ def get_metrics() -> MetricsResult:
         mape = payload.get("mape")
         baseline = payload.get("baseline_mape")
         if is_finite_number(mape) and is_finite_number(baseline):
-            verified = str(headers.get("X-Metrics-Verified", "")).strip().lower() == "true"
+            lowered_headers = {str(k).lower(): str(v) for k, v in headers.items()}
+            verified = str(lowered_headers.get("x-metrics-verified", "")).strip().lower() == "true"
             return MetricsResult(
                 mape=float(mape),
                 baseline_mape=float(baseline),
                 verified=verified,
-                data_mode=headers.get("X-Data-Mode", DATA_SOURCE_UNKNOWN),
-                training_status=headers.get("X-Training-Status", DATA_SOURCE_UNKNOWN),
+                data_mode=lowered_headers.get("x-data-mode", DATA_SOURCE_UNKNOWN),
+                training_status=lowered_headers.get("x-training-status", DATA_SOURCE_UNKNOWN),
                 data_source=DATA_SOURCE_REAL,
                 warnings=[] if verified else ["Backend metrics are not verified."],
             )

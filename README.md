@@ -1,15 +1,15 @@
-# AI-based energy consumption forecasting and optimization
+# AI-based energy consumption forecasting and optimization (ENERGIX AI)
 
-Integrated **Member 1 (Data + LightGBM Forecasting)** and **Member 2 (FastAPI Backend + Recommendation Engine)** platform for our three-person campus-energy hackathon. Member 3 (Streamlit Dashboard + Pitch) consumes the verified FastAPI endpoints and data artifacts documented below.
+Complete integrated **Member 1 (Data + LightGBM Forecasting)**, **Member 2 (FastAPI Backend + Recommendation Engine)**, and **Member 3 (Streamlit Dashboard + Pitch)** platform for our three-person campus-energy hackathon.
 
-- **Implementation status:** Member 1 (`data/`, `model/`) and Member 2 (`api/`, `recommend/`) are implemented, integrated, and verified; Member 3 (`dashboard/`, `docs/`) is ready for integration.
+- **Implementation status:** All three modules (`data/` + `model/`, `api/` + `recommend/`, `dashboard/` + `docs/`) are implemented, integrated, and verified end-to-end.
 - **Dataset:** Building Data Genome Project 2 (BDG2) — cleaned electricity (`2016–2017`, `52,632` hourly observations), site `Hog` (`US/Central`), three educational buildings (`Hog_education_Casandra`, `Hog_education_Donnie`, `Hog_education_Jewel`). **This is historical external-site data, not live ATME campus meter data.**
 - **Forecast & evaluation dates:** Evaluation covers **December 2–31, 2017** (`720` hours/building). Forecast origin is **2017-12-31 23:00 local standard time**; the next 24-hour forecast window is **January 1, 2018**, not today's date.
 - **Forecasting accuracy:** LightGBM MAPE **9.673%** vs weekly seasonal baseline **11.887%** — a relative forecasting error reduction of **18.63%**. Forecasts alone do **not** prove measured electricity consumption savings.
 
 ## Setup and execution
 
-Python **3.11** is required. On a fresh clone, the backend runs directly from the committed verified artifacts in `data/` without re-downloading the raw BDG2 dataset. On Windows:
+Python **3.11** is required. On a fresh clone, the backend and dashboard run directly from the committed verified artifacts in `data/` without re-downloading the raw BDG2 dataset. On Windows:
 
 ```powershell
 py -3.11 -m venv .venv
@@ -19,18 +19,29 @@ python -m pip check
 python -m pytest -v
 ```
 
-Start the FastAPI backend on port `8000`:
+### One-command full-stack launch (Windows)
 
 ```powershell
-python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+.\start_app.ps1
 ```
 
-Optionally regenerate Member 1 outputs (uses cached `data/raw/` when present or downloads BDG2 when absent):
+This verifies Python 3.11 and required dependencies, checks that ports `8000` and `8501` are free without killing unrelated processes, starts FastAPI, waits for backend readiness, launches Streamlit, and cleanly shuts down both processes on exit (`Ctrl+C`).
 
-```powershell
-python -m model.run
-python -m pytest model/tests -v
-```
+### Individual startup commands
+
+1. **FastAPI backend** (`http://127.0.0.1:8000`, Swagger UI at `http://127.0.0.1:8000/docs`):
+   ```powershell
+   python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+   ```
+2. **Streamlit dashboard** (`http://127.0.0.1:8501`):
+   ```powershell
+   python -m streamlit run dashboard/app.py --server.port 8501
+   ```
+3. **Optional Member 1 pipeline regeneration** (uses cached `data/raw/` when present or downloads BDG2 when absent):
+   ```powershell
+   python -m model.run
+   python -m pytest model/tests -v
+   ```
 
 If using `uv`:
 
@@ -39,11 +50,11 @@ uv venv --python 3.11 model/.venv
 uv pip install --python model/.venv/Scripts/python.exe -r requirements.txt
 uv pip check --python model/.venv/Scripts/python.exe
 .\model\.venv\Scripts\python.exe -m pytest -v
-.\model\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+.\start_app.ps1
 ```
 
 On Linux/macOS use `python3.11 -m venv .venv` and `source .venv/bin/activate`.
-Run commands from the repository root. The integrated stack uses NumPy, pandas, SciPy, CPU LightGBM, FastAPI, Uvicorn, Pydantic, httpx, and pytest. No GPU, paid API, or external database is required.
+Run commands from the repository root. The integrated stack uses NumPy, pandas, SciPy, CPU LightGBM, FastAPI, Uvicorn, Pydantic, httpx, Streamlit, Plotly, Requests, and pytest. No GPU, paid API, or external database is required.
 
 ## Ownership, architecture and directory structure
 
@@ -67,8 +78,18 @@ flowchart LR
 
 ```text
 .github/workflows/ci.yml       Python 3.11 CI: pip check, contracts, SHA-256, pytest
+start_app.ps1                  one-command Windows startup for FastAPI + Streamlit
 api/
   main.py                      FastAPI app, strict source/SHA-256/run_id checks, CORS, endpoints
+dashboard/
+  app.py                       Streamlit + Plotly single-screen dashboard
+  data_access.py               case-insensitive API client, header verification, offline fallback
+  sample_data/                 labelled offline sample fixtures
+  tests/                       dashboard data-access and header verification tests
+docs/
+  ARCHITECTURE.md              system and sequence diagrams
+  DEMO_SCRIPT.md               2-minute live hackathon demo script
+  PITCH_OUTLINE.md             5-slide hackathon pitch outline
 recommend/
   config.py                    configurable illustrative tariff, CO2 factor, and rule thresholds
   engine.py                    4 explainable rules, DST-artifact guard, non-overlapping bounds
@@ -315,12 +336,11 @@ CORS defaults strictly to local development origins (`http://localhost:8501`, `h
 
 **Illustrative tariff & emissions assumptions:** `recommend/config.py` uses `ELECTRICITY_TARIFF_INR_PER_KWH = 8.0` INR/kWh and `CO2_EMISSION_FACTOR_KG_PER_KWH = 0.71` kg CO2/kWh (India CEA grid average reference). Because the BDG2 buildings are at a US site (`Hog`, `US/Central`) with no tariff metadata, both constants are configurable illustrative Indian campus assumptions—not measured site rates. Recommendation totals span the 731-day historical window (`2016-01-01`–`2017-12-31`), with daily, monthly, and CO2 equivalents labelled explicitly in `reason`.
 
-### Member 3 integration instructions
+### Dashboard offline behavior & hackathon demonstration
 
-- Read building list dynamically from `GET /buildings` (`resp.json()["buildings"]`) rather than hardcoding IDs.
-- Render historical (`2016–2017` via `data/clean.csv`), 30-day test (`2017-12-02`–`2017-12-31` via `GET /forecast`), and next-24-hour (`2018-01-01` via `GET /forecast` or `GET /summary`) views with a clear badge showing `data_source` and `Forecast Date: 2018-01-01`.
-- Present `18.63%` (`9.673%` vs `11.887%` MAPE) strictly as **forecasting error reduction**, never as measured electricity savings.
-- If port `8000` is unreachable, fall back gracefully to clearly labelled offline/sample mode.
+- **Live API mode:** `dashboard/app.py` connects to `http://127.0.0.1:8000` (override with `ENERGIX_API_BASE_URL`), renders **DATA SOURCE: REAL** and **METRICS: VERIFIED** badges, plots historical vs predicted (`Dec 2–31, 2017`) and next-24-hour (`Jan 1, 2018`) hourly bars with peak-hour highlights, displays Model Performance (`9.67%` vs `11.89%`, `18.63%` error reduction), and renders per-building recommendation cards.
+- **Offline fallback:** If port `8000` is unreachable, `dashboard/data_access.py` falls back gracefully to verified local artifacts in `data/` (**DATA SOURCE: OFFLINE**) and displays a clear offline banner while hiding backend-only recommendations; only if no local dataset exists does it fall back to `dashboard/sample_data/` (**SAMPLE**).
+- **Demo preparation:** Follow [docs/DEMO_SCRIPT.md](file:///c:/Users/deeks/Downloads/ATME_Project/docs/DEMO_SCRIPT.md), [docs/PITCH_OUTLINE.md](file:///c:/Users/deeks/Downloads/ATME_Project/docs/PITCH_OUTLINE.md), and [docs/ARCHITECTURE.md](file:///c:/Users/deeks/Downloads/ATME_Project/docs/ARCHITECTURE.md). Start with `.\start_app.ps1`, open `http://127.0.0.1:8501`, confirm **REAL** + **VERIFIED** badges, switch buildings in the sidebar, and state clearly that `18.63%` is forecasting error reduction and `2018-01-01` is the dataset's forecast horizon.
 
 ## Tests and troubleshooting
 
@@ -329,7 +349,9 @@ python -m pytest -v
 python -m pytest model/tests -v
 ```
 
-Tests cover Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), and end-to-end integration/integrity/security (`10` tests). See `model/PLAN.md` for Member 1's phase ledger.
+The test suite verifies **102** automated tests across all three modules: Member 1 acquisition/cleaning/leakage/forecasting/schemas (`27` tests), Member 2 recommendation rules/savings/API (`27` tests), Member 3 dashboard data-access/header verification (`35` tests), and end-to-end integration/integrity/security/live-Uvicorn tests (`13` tests). See `model/PLAN.md` for Member 1's phase ledger.
+
+*Note on pytest warnings:* `starlette.testclient` (`starlette==1.10.0` via `fastapi==0.168.1`) emits one upstream `StarletteDeprecationWarning` requesting `httpx2` when importing `TestClient` with `httpx==0.29.0`; zero deprecation warnings originate from project source code.
 
 - **Wrong interpreter:** activate Python 3.11 or use `model/.venv/Scripts/python.exe` directly.
 - **No pip in a uv environment:** use the `uv pip install` command above, or create a conventional venv.
