@@ -14,4 +14,5 @@
 - **CORS (`api/main.py`):** Allows `https://localhost:8443` explicitly; rejects untrusted `https://evil.example` (`Access-Control-Allow-Origin: None`).
 - **Tenant Isolation (IDOR) & Auth Revocation:** Cross-org `GET /api/v1/buildings/{bid}` returned `403`; `POST /api/v1/auth/logout` immediately revoked JWT (`GET /api/v1/auth/me` returned `401`).
 - **Input & Log Redaction:** Invalid NaN CSV upload rejected (`400`); `/api/v1/location/reverse-geocode` `422` omitted raw coordinate `"input"` values; backend container logs contained `0` API keys and `0` coordinates (`LOG_SECRET_HIT: False`, `LOG_COORD_HIT: False`).
+- **Single-Worker Rate Limiting:** Endpoint rate limiting (`_AUTH_BUCKETS` in `api/v1_routes.py`) is stored in process memory, so deployments must run Uvicorn with `--workers 1` (enforced in `scripts/staging_entrypoint.sh`) unless replaced with a shared external store such as Redis.
 - **Disclaimer:** Checks represent engineering verification on staging, not an external penetration test or formal compliance certification.

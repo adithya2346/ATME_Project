@@ -286,8 +286,8 @@ def test_case_1_and_10_end_to_end_real_models_hourly_and_1min_async() -> None:
         assert async_init.status_code == 200, async_init.text
         job_id = async_init.json()["job_id"]
 
-        # Tenant B must be blocked (403) from polling Tenant A's job
-        assert client.get(f"/api/v1/energy/analyze/{job_id}", headers=headers_b).status_code == 403
+        # Tenant B must receive 404 (no job existence disclosure) when polling Tenant A's job
+        assert client.get(f"/api/v1/energy/analyze/{job_id}", headers=headers_b).status_code == 404
 
         final_job: dict[str, Any] = {}
         for _ in range(80):

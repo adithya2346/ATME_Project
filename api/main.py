@@ -24,10 +24,11 @@ from api.realtime_routes import (
     router as realtime_router,
     shutdown_runtime_services,
 )
-from api.v1_routes import v1_router
+from api.v1_routes import get_pg_session_factory, v1_router
 from api.nilm_routes import nilm_router
 from api.location_routes import location_router
 from api.energy_routes import energy_router
+from db.repository import recover_stale_background_jobs
 from realtime.runtime_health import set_runtime_health
 from realtime.scheduler import DayAheadScheduler
 from recommend import config as recommend_config
@@ -174,6 +175,26 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             degraded=False,
             detail=None,
         )
+        try:
+            pg_factory = get_pg_session_factory()
+            s_rec = pg_factory()
+            try:
+                recovered = recover_stale_background_jobs(
+                    s_rec,
+                    max_age_minutes=0,
+                    job_types=("energy_analysis",),
+                    terminal_status="failed",
+                )
+                s_rec.commit()
+                if recovered:
+                    logger.warning(
+                        "Marked %d interrupted energy_analysis background job(s) failed on startup.",
+                        recovered,
+                    )
+            finally:
+                s_rec.close()
+        except Exception as rec_exc:
+            logger.warning("Startup recovery check for energy_analysis jobs skipped: %s", rec_exc)
     except Exception as exc:
         if strict_env:
             set_runtime_health(

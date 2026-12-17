@@ -118,19 +118,46 @@ def decode_access_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
 
 
-def recover_stale_background_jobs(session: Session, *, max_age_minutes: int = 15) -> int:
+def recover_stale_background_jobs(
+    session: Session,
+    *,
+    max_age_minutes: int = 15,
+    job_types: tuple[str, ...] | None = None,
+    terminal_status: str = "interrupted",
+) -> int:
     """Recover background jobs stranded in queued/running across process restarts cleanly."""
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
-    stale_jobs = session.scalars(
-        select(BackgroundJob).where(BackgroundJob.status.in_(["queued", "running"]))
-    ).all()
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=max_age_minutes)
+    stmt = select(BackgroundJob).where(BackgroundJob.status.in_(["queued", "running"]))
+    if job_types:
+        stmt = stmt.where(BackgroundJob.job_type.in_(list(job_types)))
+    stale_jobs = session.scalars(stmt).all()
     recovered = 0
+    reason = (
+        "Analysis job interrupted by server restart; please re-run."
+        if terminal_status == "failed"
+        else "Server restarted or job exceeded worker heartbeat window; safe to re-run."
+    )
     for job in stale_jobs:
-        ref_time = job.started_at_utc or datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes + 1)
-        if ref_time <= cutoff or job.started_at_utc is None:
-            job.status = "interrupted"
-            job.completed_at_utc = datetime.now(timezone.utc)
-            job.failure_reason = "Server restarted or job exceeded worker heartbeat window; safe to re-run."
+        ref_time = job.started_at_utc or (now - timedelta(minutes=max_age_minutes + 1))
+        if max_age_minutes <= 0 or ref_time <= cutoff or job.started_at_utc is None:
+            job.status = terminal_status
+            job.completed_at_utc = now
+            job.failure_reason = reason
+            if isinstance(job.result_json, dict):
+                snap = dict(job.result_json)
+                snap["status"] = "failed" if terminal_status == "failed" else terminal_status
+                snap["error"] = reason
+                steps = snap.get("steps")
+                if isinstance(steps, dict):
+                    updated_steps: dict[str, Any] = {}
+                    for k, v in steps.items():
+                        if isinstance(v, dict) and v.get("status") == "processing":
+                            updated_steps[k] = {**v, "status": "failed", "error": reason}
+                        else:
+                            updated_steps[k] = v
+                    snap["steps"] = updated_steps
+                job.result_json = snap
             recovered += 1
     if recovered:
         session.flush()

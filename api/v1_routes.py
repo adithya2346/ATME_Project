@@ -83,6 +83,9 @@ _PG_ENGINES: dict[str, Any] = {}
 _PG_FACTORIES: dict[str, sessionmaker[Session]] = {}
 _PG_BOOTSTRAPPED: set[str] = set()
 _UNIVERSAL_FORECASTER = UniversalForecaster()
+# Process-local in-memory rate-limit buckets.
+# Single-worker deployment constraint (--workers 1) is required so per-IP windows stay coherent
+# until replaced by a shared external store (e.g., Redis) for multi-worker horizontal scaling.
 _AUTH_RATE_LOCK = threading.Lock()
 _AUTH_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
@@ -106,6 +109,7 @@ def enforce_endpoint_rate_limit(
     default_limit: int,
     label: str = "requests",
 ) -> None:
+    """Enforce sliding 60s per-IP limits using process-local _AUTH_BUCKETS (single-worker deployment limit)."""
     limit = max(1, int(os.getenv(env_var, str(default_limit))))
     client_ip = request.client.host if request.client else "unknown"
     key = f"{bucket}:{client_ip}"
@@ -132,8 +136,8 @@ def _enforce_auth_rate_limit(request: Request) -> None:
     )
 
 
-def get_pg_session() -> Iterator[Session]:
-    """Dependency providing a PostgreSQL session or explicit 503 if PostgreSQL is unreachable."""
+def get_pg_session_factory() -> sessionmaker[Session]:
+    """Return a cached SQLAlchemy sessionmaker and ensure PostgreSQL readiness & schema bootstrap."""
     url = get_database_url()
     with _PG_LOCK:
         eng = _PG_ENGINES.get(url)
@@ -162,6 +166,12 @@ def get_pg_session() -> Iterator[Session]:
                     s_boot.close()
                 _PG_BOOTSTRAPPED.add(url)
 
+    return factory
+
+
+def get_pg_session() -> Iterator[Session]:
+    """Dependency providing a PostgreSQL session or explicit 503 if PostgreSQL is unreachable."""
+    factory = get_pg_session_factory()
     session = factory()
     try:
         yield session
