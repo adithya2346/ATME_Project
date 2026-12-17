@@ -1,0 +1,21 @@
+{
+  "active_model": "nilm_seq2point_cnn_v1",
+  "artifact_path": "nilm/artifacts/seq2point_cnn.pt",
+  "artifact_sha256": "ac5a8207be30689dee1cdfc97b2e2a7048fe78d7ea75dc95f2606a56e88fc2b5",
+  "baseline_path": "nilm/artifacts/baseline_profile.json",
+  "baseline_sha256": "5e02250e18cbcf33291cb0db9abb9a6614347824bc4e33ada88c3f9304f6c640",
+  "supported_domains": [
+    "residential"
+  ],
+  "max_sampling_interval_seconds": 60,
+  "target_circuits": [
+    "kitchen_submeter",
+    "laundry_submeter",
+    "hvac_water_heater"
+  ],
+  "on_thresholds_w": {
+    "kitchen_submeter": 120.0,
+    "laundry_submeter": 100.0,
+    "hvac_water_heater": 150.0
+  }
+}
