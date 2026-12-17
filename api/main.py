@@ -265,19 +265,38 @@ def _read_with_consistent_run_id(
     )
 
 
-def _any_live_artifact_exists() -> bool:
-    return any(
-        p.exists()
-        for p in (SOURCE_JSON_PATH, FORECAST_CSV_PATH, CLEAN_CSV_PATH, METRICS_JSON_PATH)
-    )
+def _any_live_artifact_exists(include_metrics: bool = True) -> bool:
+    paths = [SOURCE_JSON_PATH, FORECAST_CSV_PATH, recommend_config.CLEAN_CSV_PATH, CLEAN_CSV_PATH]
+    if include_metrics:
+        paths.append(METRICS_JSON_PATH)
+    return any(p.exists() for p in paths)
 
 
 def get_buildings_handler_guard() -> None:
-    if not SOURCE_JSON_PATH.exists() and _any_live_artifact_exists():
+    if not SOURCE_JSON_PATH.exists() and _any_live_artifact_exists(include_metrics=False):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Source metadata 'data/source.json' is missing while dataset artifacts exist.",
         )
+
+
+def _load_buildings_from_csvs(clean_path: Path, forecast_path: Path) -> list[str]:
+    """Collect sorted unique building IDs from available Member 1 CSV files."""
+    building_ids: set[str] = set()
+    for csv_path in (clean_path, forecast_path):
+        if not csv_path.exists():
+            continue
+        try:
+            df = pd.read_csv(csv_path, usecols=["building_id"])
+        except (OSError, ValueError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to read buildings from '{csv_path}': {exc}",
+            ) from exc
+        building_ids.update(
+            b for b in df["building_id"].astype(str).str.strip() if b and b.lower() != "nan"
+        )
+    return sorted(building_ids)
 
 
 @app.get(
@@ -294,18 +313,32 @@ def get_buildings_handler_guard() -> None:
 def get_buildings(response: Response) -> BuildingsResponse:
     """Return dynamic building IDs from Member 1 outputs, or explicit sample data when none exist."""
     get_buildings_handler_guard()
-    if SOURCE_JSON_PATH.exists():
-        def _read_source_buildings() -> list[str]:
-            payload = json.loads(SOURCE_JSON_PATH.read_text(encoding="utf-8"))
-            ids = payload.get("building_ids")
-            if not isinstance(ids, list) or not all(isinstance(b, str) and b.strip() for b in ids):
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="source.json 'building_ids' must be a non-empty list of strings.",
-                )
-            return [b.strip() for b in ids]
+    clean_path = recommend_config.CLEAN_CSV_PATH
+    forecast_path = FORECAST_CSV_PATH
 
-        source, buildings = _read_with_consistent_run_id(SOURCE_JSON_PATH, {}, _read_source_buildings)
+    if SOURCE_JSON_PATH.exists():
+        def _read_buildings_from_source_or_csvs() -> list[str]:
+            payload = json.loads(SOURCE_JSON_PATH.read_text(encoding="utf-8"))
+            if "building_ids" in payload:
+                ids = payload.get("building_ids")
+                if not isinstance(ids, list) or not all(isinstance(b, str) and b.strip() for b in ids):
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail="source.json 'building_ids' must be a non-empty list of strings.",
+                    )
+                return [b.strip() for b in ids]
+            if clean_path.exists() or forecast_path.exists():
+                return _load_buildings_from_csvs(clean_path, forecast_path)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Verified CSVs and 'building_ids' are missing while source metadata exists.",
+            )
+
+        source, buildings = _read_with_consistent_run_id(
+            SOURCE_JSON_PATH,
+            {},
+            _read_buildings_from_source_or_csvs,
+        )
         if not buildings:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No buildings available.")
         mode = str((source or {}).get("mode", "real")).strip() or "real"
@@ -459,7 +492,7 @@ def get_forecast(
         response.headers["X-Metrics-Verified"] = "true"
         return points
 
-    if _any_live_artifact_exists():
+    if _any_live_artifact_exists(include_metrics=False):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Forecast CSV '{FORECAST_CSV_PATH}' is missing while other dataset artifacts exist.",
@@ -737,7 +770,7 @@ def get_recommendations(
             response.headers["X-Data-Mode"] = str((source or {}).get("mode", "real")).strip() or "real"
             response.headers["X-Metrics-Verified"] = "true"
         else:
-            if clean_path == CLEAN_CSV_PATH and forecast_path == FORECAST_CSV_PATH and _any_live_artifact_exists():
+            if clean_path == CLEAN_CSV_PATH and forecast_path == FORECAST_CSV_PATH and _any_live_artifact_exists(include_metrics=False):
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="Source metadata 'data/source.json' is missing while dataset artifacts exist.",
