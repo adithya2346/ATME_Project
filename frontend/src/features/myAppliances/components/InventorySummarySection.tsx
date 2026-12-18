@@ -219,7 +219,7 @@ export function InventorySummarySection({
                                 </span>
                                 <div className="min-w-0 space-y-0.5">
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-xs font-medium text-foreground">{meta.name}</span>
+                                    <span className="text-xs font-medium text-foreground">{entry.displayName || meta.name}</span>
                                     <span className="rounded-full border border-hairline bg-background px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
                                       {meta.category}
                                     </span>

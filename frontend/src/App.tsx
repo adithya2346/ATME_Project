@@ -58,7 +58,7 @@ export default function App() {
   return (
     <RootErrorBoundary>
       <LocationWeatherProvider token={session?.token ?? null}>
-        <MeterScope key={session?.token ?? "guest"}>
+        <MeterScope {...(session ? {accountScope: session.user.org_id+":"+session.user.id} : {})} key={session?.token ?? "guest"}>
           <Workspace
             key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
             session={session}
@@ -320,7 +320,7 @@ function Workspace({
             />
           )}
           {page === "replay" && <LiveReplayPage token={session.token} userRole={session.user.role} />}
-          {page === "virtual-smart-meter" && <VirtualSmartMeterPage />}
+          {page === "virtual-smart-meter" && <VirtualSmartMeterPage onManage={()=>navigate("myAppliances")} />}
           {(page === "anomalies" || page === "optimization" || page === "industrial") && (
             <InsightsPage
               token={session.token}
@@ -343,7 +343,7 @@ function Workspace({
               onRefreshBuilding={ws.refreshSelectedBuilding}
             />
           )}
-          {page === "myAppliances" && <MyAppliancesPage accountScope={`${session.user.org_id}:${session.user.id}`} />}
+          {page === "myAppliances" && <MyAppliancesPage openMeter={()=>navigate("virtual-smart-meter")} />}
           {page === "models" && (
             <ModelsPage
               token={session.token}

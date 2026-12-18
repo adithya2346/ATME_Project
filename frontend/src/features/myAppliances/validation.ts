@@ -9,7 +9,7 @@ import type {
 
 export const QUANTITY_MIN = 1;
 export const QUANTITY_MAX = 99;
-export const RATED_POWER_MIN = 0;
+export const RATED_POWER_MIN = 1;
 export const RATED_POWER_MAX = 100_000;
 export const DAILY_HOURS_MIN = 0;
 export const DAILY_HOURS_MAX = 24;

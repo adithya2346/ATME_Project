@@ -1,3 +1,4 @@
+import type { MyApplianceInventoryItem } from "../features/myAppliances/types";
 export type ApplianceStatus = "ON" | "OFF";
 export type SimulationRunState = "running" | "paused" | "stopped";
 export type LoadZone = "normal" | "high" | "overload";
@@ -14,6 +15,7 @@ export interface ApplianceConfig {
 }
 
 export interface ApplianceState extends ApplianceConfig {
+  inventory: MyApplianceInventoryItem;
   status: ApplianceStatus;
   currentPowerW: number;
   energyKwh: number;

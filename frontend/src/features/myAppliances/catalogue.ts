@@ -113,8 +113,14 @@ export const APPLIANCE_CATALOGUE: readonly CatalogueAppliance[] = [
   { id: "luxury-digital-door-lock", name: "Digital Door Lock", category: "luxury", defaultRoomId: "main-entrance", iconKey: "key-round" },
 ] as const;
 
+// Extra options for the virtual meter outside the original 50-item room guide.
+const additionalTypes: CatalogueAppliance[] = [
+  {id:"led-light",name:"LED Light",category:"basic",defaultRoomId:"bedroom",iconKey:"lamp"},
+  {id:"other",name:"Other",category:"basic",defaultRoomId:"main-entrance",iconKey:"plug"},
+];
+
 export const CATALOGUE_BY_ID: ReadonlyMap<string, CatalogueAppliance> = new Map(
-  APPLIANCE_CATALOGUE.map((item) => [item.id, item])
+  [...APPLIANCE_CATALOGUE,...additionalTypes].map((item) => [item.id, item])
 );
 
 export function getCatalogueCounts(): { total: number; basic: number; luxury: number } {

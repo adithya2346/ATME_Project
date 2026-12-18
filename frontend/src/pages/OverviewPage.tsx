@@ -145,6 +145,7 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
     runState,
   } = meter;
   const ready = ticks.length > 0;
+  const configured=appliances.some(a=>a.nominalPowerW>0);
   const previous = ticks.at(-2);
   const ceiling = Math.max(1, maxCapacityW, ...ticks.map((t) => t.totalPowerW));
   const delta = previous
@@ -156,7 +157,7 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
         <Metric
           label="Current power"
           icon={<Zap />}
-          value={ready ? totalPowerW.toLocaleString() : null}
+          value={configured ? totalPowerW.toLocaleString() : null}
           unit="W"
         />
         <Metric
@@ -168,8 +169,8 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
         <Metric
           label="Active appliances"
           icon={<Power />}
-          value={ready ? activeCount : null}
-          unit={ready ? "/ " + appliances.length : "on"}
+          value={configured ? activeCount : null}
+          unit={configured ? "/ " + appliances.length : "on"}
         />
         <Metric
           label="Power limit"
@@ -205,8 +206,8 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
             <Plug /> My appliances
           </h2>
           <p>
-            {ready
-              ? activeCount + " virtual appliances on"
+            {configured
+              ? activeCount + " of "+appliances.length+" virtual groups on"
               : "Add your appliances to estimate their energy use."}
           </p>
           <button className="action" onClick={() => go("myAppliances")}>
@@ -254,7 +255,7 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
             <ShieldCheck /> Power limit status
           </h2>
           <p>
-            {ready
+            {configured
               ? (loadPct > 100
                   ? "Overload"
                   : loadPct >= 80
@@ -265,7 +266,7 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
                 "%"
               : "Waiting for meter readings"}
           </p>
-          {ready && (
+          {configured && (
             <progress
               aria-label="Capacity used"
               value={Math.min(loadPct, 100)}

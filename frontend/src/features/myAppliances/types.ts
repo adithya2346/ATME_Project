@@ -86,6 +86,8 @@ export interface ApplianceMonitoringReadinessFields {
 
 export interface MyApplianceInventoryItem extends ApplianceMonitoringReadinessFields {
   catalogueId: string;
+  displayName?: string;
+  limitW?: number;
   quantity: number;
   roomId: RoomId;
   ratedPowerW?: number;

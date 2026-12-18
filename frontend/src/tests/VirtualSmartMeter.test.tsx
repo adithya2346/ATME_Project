@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { VirtualMeterProvider, DEFAULT_APPLIANCES } from "../context/VirtualMeterContext";
+import { VirtualMeterProvider } from "../context/VirtualMeterContext";
 import VirtualSmartMeterPage from "../pages/VirtualSmartMeterPage";
 
+import {APPLIANCE_CATALOGUE} from "../features/myAppliances/catalogue";
+import {saveMyAppliancesToStorage} from "../features/myAppliances/storage";
 describe("VirtualSmartMeterPage", () => {
   it("renders 15 appliances, toggles ON/OFF with power in Watts, and supports Start/Stop Simulation", () => {
     vi.stubGlobal(
@@ -13,8 +15,10 @@ describe("VirtualSmartMeterPage", () => {
       }),
     );
 
+    const devices=[...APPLIANCE_CATALOGUE.slice(0,14),APPLIANCE_CATALOGUE.find(a=>a.id==="luxury-air-conditioner")!];
+    saveMyAppliancesToStorage(devices.map(a=>({catalogueId:a.id,quantity:1,roomId:a.defaultRoomId,ratedPowerW:1950})), "meter-test");
     render(
-      <VirtualMeterProvider>
+      <VirtualMeterProvider accountScope="meter-test">
         <VirtualSmartMeterPage />
       </VirtualMeterProvider>,
     );
@@ -24,7 +28,7 @@ describe("VirtualSmartMeterPage", () => {
     expect(screen.getByText(/WebSocket:/i)).toBeInTheDocument();
 
     // All 15 household appliances rendered
-    for (const app of DEFAULT_APPLIANCES) {
+    for (const app of devices) {
       expect(screen.getByText(app.name)).toBeInTheDocument();
     }
 

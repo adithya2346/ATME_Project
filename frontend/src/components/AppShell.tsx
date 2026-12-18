@@ -123,7 +123,7 @@ export function AppShell({
             <Menu />
           </button>
           <div className="greeting">
-            {page === "overview"
+            {page === "overview" || page === "myAppliances" || page === "virtual-smart-meter"
               ? "Welcome, " + session.user.full_name.split(" ")[0]
               : ALL_NAV.find((n) => n.key === page)?.label}
             <small>

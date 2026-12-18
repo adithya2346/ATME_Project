@@ -1,9 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import MyAppliancesPage from "../../pages/MyAppliancesPage";
+import {VirtualMeterProvider} from "../../context/VirtualMeterContext";
+import InventoryScreen from "../../pages/MyAppliancesPage";
 import { MY_APPLIANCES_STORAGE_KEY } from "../../features/myAppliances/storage";
 import { ALL_NAV } from "../../lib/navigation";
 
+function MyAppliancesPage({accountScope}:{accountScope?:string}){
+ return <VirtualMeterProvider accountScope={accountScope}><InventoryScreen/></VirtualMeterProvider>
+}
 describe("Stages A-D: MyAppliancesPage End-to-End Behaviour", () => {
   beforeEach(() => {
     localStorage.clear();

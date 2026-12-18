@@ -46,7 +46,7 @@ function validateStoredItem(raw: unknown): MyApplianceInventoryItem | null {
   }
 
   let ratedPowerW: number | undefined;
-  if (rec.ratedPowerW !== undefined && rec.ratedPowerW !== null) {
+  if (rec.ratedPowerW !== undefined && rec.ratedPowerW !== null && rec.ratedPowerW !== 0) {
     if (!isValidRatedPowerW(rec.ratedPowerW)) {
       return null;
     }
@@ -63,6 +63,8 @@ function validateStoredItem(raw: unknown): MyApplianceInventoryItem | null {
 
   return {
     catalogueId,
+    ...(typeof rec.displayName === "string" && rec.displayName.trim() ? {displayName:rec.displayName.trim().slice(0,60)} : {}),
+    ...(isValidRatedPowerW(rec.limitW) ? {limitW:rec.limitW} : {}),
     quantity: rec.quantity,
     roomId: rec.roomId,
     ...(ratedPowerW !== undefined ? { ratedPowerW } : {}),
@@ -175,6 +177,8 @@ export function saveMyAppliancesToStorage(
     savedAt,
     items: items.map((item) => ({
       catalogueId: item.catalogueId,
+      displayName:item.displayName,
+      limitW:item.limitW,
       quantity: item.quantity,
       roomId: item.roomId,
       ...(item.ratedPowerW !== undefined ? { ratedPowerW: item.ratedPowerW } : {}),
