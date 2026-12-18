@@ -6,6 +6,7 @@ import csv
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import math
 import os
@@ -193,18 +194,30 @@ def _is_production_env() -> bool:
     return (os.getenv("ENERGIX_ENV") or "").strip().lower() == "production"
 
 
+def _is_dev_lan_ip(host: str) -> bool:
+    """Return True for private/loopback/link-local/CGNAT IPs used on local LAN dev URLs."""
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return not addr.is_global and not addr.is_multicast and not addr.is_unspecified
+
+
 def _should_use_secure_cookie(request: Request) -> bool:
-    """Default Secure=True; explicit dev-only HTTP exception for local development hosts."""
-    if _is_production_env():
+    """Default Secure=True; dev-only HTTP exception for loopback and private/LAN dev hosts."""
+    env_mode = (os.getenv("ENERGIX_ENV") or "").strip().lower()
+    if _is_production_env() or env_mode in {"prod", "staging", "stage"}:
         return True
     explicit = (os.getenv("ENERGIX_COOKIE_SECURE") or "").strip().lower()
     if explicit in {"1", "true", "yes"}:
         return True
+    if explicit in {"0", "false", "no"}:
+        return False
     forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
     if request.url.scheme == "https" or forwarded_proto == "https":
         return True
-    host = (request.url.hostname or "").strip().lower()
-    if host in _DEV_HTTP_HOSTS:
+    host = (request.url.hostname or "").strip().lower().strip("[]").split("%", 1)[0]
+    if host in _DEV_HTTP_HOSTS or _is_dev_lan_ip(host):
         return False
     return True
 

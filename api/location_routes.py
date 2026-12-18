@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 location_router = APIRouter(prefix="/api/v1/location", tags=["location"])
 
 GOOGLE_GEOCODE_ENDPOINT = "https://maps.googleapis.com/maps/api/geocode/json"
+NOMINATIM_REVERSE_ENDPOINT = "https://nominatim.openstreetmap.org/reverse"
 _CONCURRENCY_GUARD = threading.BoundedSemaphore(value=8)
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
@@ -141,6 +142,79 @@ def _extract_coarse_components(results: list[dict[str, Any]]) -> dict[str, str |
     }
 
 
+def _extract_nominatim_coarse_components(payload: dict[str, Any]) -> dict[str, str | None] | None:
+    """Extract coarse city/region/country fields from Nominatim without street-level fields."""
+    addr = payload.get("address")
+    if not isinstance(addr, dict):
+        return None
+    locality = (
+        str(addr.get("city_district") or addr.get("town") or addr.get("village") or addr.get("suburb") or "").strip()
+        or None
+    )
+    city = (
+        str(
+            addr.get("city")
+            or addr.get("town")
+            or addr.get("village")
+            or addr.get("municipality")
+            or addr.get("county")
+            or addr.get("state_district")
+            or ""
+        ).strip()
+        or None
+    )
+    region = str(addr.get("state") or addr.get("region") or addr.get("province") or "").strip() or None
+    country = str(addr.get("country") or "").strip() or None
+    raw_cc = str(addr.get("country_code") or "").strip().upper()
+    country_code = raw_cc or None
+
+    parts = [p for p in (city or locality, region, country_code or country) if p]
+    place_label = ", ".join(dict.fromkeys(parts)) if parts else None
+    if not any((locality, city, region, country, place_label)):
+        return None
+    return {
+        "locality": locality,
+        "city": city or locality,
+        "region": region,
+        "country": country,
+        "country_code": country_code,
+        "place_label": place_label,
+    }
+
+
+def _fallback_nominatim_reverse_geocode(lat: float, lng: float, *, timeout_s: float = 6.0) -> ReverseGeocodeResponse | None:
+    """Best-effort OpenStreetMap Nominatim fallback when Google Geocoding fails or is denied."""
+    params = urllib.parse.urlencode(
+        {
+            "lat": f"{lat:.6f}",
+            "lon": f"{lng:.6f}",
+            "format": "jsonv2",
+            "zoom": "10",
+            "addressdetails": "1",
+            "accept-language": "en",
+        }
+    )
+    req = urllib.request.Request(
+        f"{NOMINATIM_REVERSE_ENDPOINT}?{params}",
+        headers={"User-Agent": "ENERGIX-AI-LocationProxy/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            if getattr(resp, "status", 200) != 200:
+                return None
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        logger.warning("Nominatim fallback unavailable (%s)", type(exc).__name__)
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    coarse = _extract_nominatim_coarse_components(payload)
+    if coarse is None:
+        return None
+    return ReverseGeocodeResponse(status="ok", provider="osm_nominatim", **coarse)
+
+
 def _call_google_geocoding(lat: float, lng: float, api_key: str, *, timeout_s: float = 6.0) -> dict[str, Any]:
     """Perform bounded fixed-destination HTTPS request to Google Geocoding API."""
     params = urllib.parse.urlencode(
@@ -243,45 +317,69 @@ def post_reverse_geocode(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Reverse geocoding service is busy; please retry.",
         )
+    out: dict[str, Any] | None = None
+    google_exc: HTTPException | None = None
     try:
         payload = _call_google_geocoding(body.latitude, body.longitude, api_key)
+        prov_status = str(payload.get("status", "")).upper()
+        if prov_status == "ZERO_RESULTS":
+            out = ReverseGeocodeResponse(status="zero_results").model_dump()
+        elif prov_status == "OK":
+            results = payload.get("results")
+            if not isinstance(results, list):
+                google_exc = HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Unexpected reverse geocoding results payload.",
+                )
+            else:
+                coarse = _extract_coarse_components(results)
+                out = ReverseGeocodeResponse(status="ok", **coarse).model_dump()
+        elif prov_status == "OVER_QUERY_LIMIT":
+            google_exc = HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Reverse geocoding provider quota exceeded.",
+            )
+        elif prov_status == "REQUEST_DENIED":
+            logger.warning("Google Geocoding API returned REQUEST_DENIED")
+            google_exc = HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Reverse geocoding request denied by provider configuration.",
+            )
+        elif prov_status == "INVALID_REQUEST":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid reverse geocoding coordinates.",
+            )
+        else:
+            logger.warning("Unexpected Google Geocoding status=%s", redact_secrets(prov_status, [api_key]))
+            google_exc = HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Reverse geocoding provider returned an unexpected error status.",
+            )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_504_GATEWAY_TIMEOUT:
+            raise
+        google_exc = exc
     finally:
         _CONCURRENCY_GUARD.release()
 
-    prov_status = str(payload.get("status", "")).upper()
-    if prov_status == "ZERO_RESULTS":
-        out = ReverseGeocodeResponse(status="zero_results").model_dump()
-    elif prov_status == "OK":
-        results = payload.get("results")
-        if not isinstance(results, list):
+    if out is None:
+        if google_exc is not None and google_exc.status_code in {
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            status.HTTP_502_BAD_GATEWAY,
+        }:
+            nom_res = _fallback_nominatim_reverse_geocode(body.latitude, body.longitude)
+            if nom_res is not None:
+                out = nom_res.model_dump()
+            else:
+                raise google_exc
+        elif google_exc is not None:
+            raise google_exc
+        else:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Unexpected reverse geocoding results payload.",
+                detail="Reverse geocoding failed.",
             )
-        coarse = _extract_coarse_components(results)
-        out = ReverseGeocodeResponse(status="ok", **coarse).model_dump()
-    elif prov_status == "OVER_QUERY_LIMIT":
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Reverse geocoding provider quota exceeded.",
-        )
-    elif prov_status == "REQUEST_DENIED":
-        logger.warning("Google Geocoding API returned REQUEST_DENIED")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Reverse geocoding request denied by provider configuration.",
-        )
-    elif prov_status == "INVALID_REQUEST":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid reverse geocoding coordinates.",
-        )
-    else:
-        logger.warning("Unexpected Google Geocoding status=%s", redact_secrets(prov_status, [api_key]))
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Reverse geocoding provider returned an unexpected error status.",
-        )
 
     with _DEDUP_LOCK:
         if len(_RECENT_RESULTS) >= _MAX_DEDUP_ENTRIES:
