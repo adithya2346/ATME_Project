@@ -13,6 +13,19 @@ export interface EnergyUserDetailsForm {
   monthlyBudgetInr: number;
 }
 
+export interface CsvDataQualityReport {
+  validRows: number;
+  missingValues: number;
+  invalidTimestamps: number;
+  negativeValues: number;
+  duplicateTimestamps: number;
+  gapCount: number;
+  samplingIntervalSeconds: number | null;
+  startUtc: string | null;
+  endUtc: string | null;
+  parsedVia: "worker" | "main-thread";
+}
+
 export interface CsvClientPreview {
   valid: boolean;
   filename: string;
@@ -22,6 +35,8 @@ export interface CsvClientPreview {
   missingValueCount: number;
   detectedTimestampCol: string | null;
   detectedValueCol: string | null;
+  detectedValueUnit?: "kWh" | "kW" | "W" | null;
+  quality?: CsvDataQualityReport;
   previewRows: Array<Record<string, string>>;
   error: string | null;
 }

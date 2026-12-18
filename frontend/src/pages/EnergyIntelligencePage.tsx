@@ -61,6 +61,7 @@ export default function EnergyIntelligencePage({
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [csvPreview, setCsvPreview] = useState<CsvClientPreview | null>(null);
+  const [inspectingCsv, setInspectingCsv] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [sampleLoading, setSampleLoading] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -70,6 +71,7 @@ export default function EnergyIntelligencePage({
   const [jobState, setJobState] = useState<EnergyAnalysisJobResponse | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const csvInspectAbortRef = useRef<AbortController | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
@@ -114,6 +116,7 @@ export default function EnergyIntelligencePage({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      csvInspectAbortRef.current?.abort();
       stopPolling();
     };
   }, [stopPolling]);
@@ -127,14 +130,37 @@ export default function EnergyIntelligencePage({
     void pollJob(initialJobId);
   }, [initialJobId, token, pollJob, jobState?.job_id]);
 
+  const handleClearCsv = useCallback(() => {
+    csvInspectAbortRef.current?.abort();
+    csvInspectAbortRef.current = null;
+    setInspectingCsv(false);
+    setSelectedFile(null);
+    setCsvPreview(null);
+    setFormError(null);
+    setPipelineError(null);
+  }, []);
+
   const handleFileChosen = async (file: File | null) => {
     setFormError(null);
     setPipelineError(null);
     if (!file) return;
+    csvInspectAbortRef.current?.abort();
+    const ac = new AbortController();
+    csvInspectAbortRef.current = ac;
     setSelectedFile(file);
-    const preview = await inspectCsvFile(file);
-    if (mountedRef.current) {
+    setInspectingCsv(true);
+    try {
+      const preview = await inspectCsvFile(file, { signal: ac.signal });
+      if (!mountedRef.current || ac.signal.aborted) return;
       setCsvPreview(preview);
+    } catch (err) {
+      if ((err as Error).name === "AbortError" || !mountedRef.current) return;
+      setFormError((err as Error).message || "Unable to inspect CSV file.");
+    } finally {
+      if (mountedRef.current && csvInspectAbortRef.current === ac) {
+        setInspectingCsv(false);
+        csvInspectAbortRef.current = null;
+      }
     }
   };
 
@@ -274,6 +300,7 @@ export default function EnergyIntelligencePage({
             setForm={setForm}
             activePlaceLabel={location.placeLabel}
             csvPreview={csvPreview}
+            inspectingCsv={inspectingCsv}
             dragActive={dragActive}
             setDragActive={setDragActive}
             sampleLoading={sampleLoading}
@@ -283,6 +310,7 @@ export default function EnergyIntelligencePage({
             steps={steps}
             fileInputRef={fileInputRef}
             onFileChosen={handleFileChosen}
+            onClearFile={handleClearCsv}
             onLoadSample={handleLoadSample}
             onSubmit={handleAnalyze}
             onStopPolling={() => {

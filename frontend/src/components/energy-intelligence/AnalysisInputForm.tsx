@@ -1,6 +1,8 @@
 import React from "react";
-import { CheckCircle2, Clock, FileSpreadsheet, Loader2, Sparkles, Upload, XCircle, Zap } from "lucide-react";
+import { CheckCircle2, Clock, FileSpreadsheet, Loader2, Sparkles, Trash2, Upload, XCircle, Zap } from "lucide-react";
 import { formatBytes } from "../../lib/csvPreview";
+import { StatusBadge } from "../EnergixBrand";
+import { KpiCard } from "../ui/Primitives";
 import type {
   CsvClientPreview,
   EnergyStepState,
@@ -67,6 +69,7 @@ export interface AnalysisInputFormProps {
   setForm: React.Dispatch<React.SetStateAction<EnergyUserDetailsForm>>;
   activePlaceLabel: string | null;
   csvPreview: CsvClientPreview | null;
+  inspectingCsv?: boolean;
   dragActive: boolean;
   setDragActive: (active: boolean) => void;
   sampleLoading: string | null;
@@ -80,9 +83,18 @@ export interface AnalysisInputFormProps {
   };
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onFileChosen: (file: File | null) => Promise<void>;
+  onClearFile?: () => void;
   onLoadSample: (kind: "hourly" | "residential_1min") => Promise<void>;
   onSubmit: (e: React.FormEvent) => Promise<void>;
   onStopPolling?: () => void;
+}
+
+function formatCadenceLabel(seconds: number | null): string {
+  if (seconds === null) return "—";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds % 60 === 0 && seconds < 3600) return `${seconds / 60} min (${seconds}s)`;
+  if (seconds === 3600) return "1 hour (3,600s)";
+  return `${seconds}s`;
 }
 
 export function AnalysisInputForm({
@@ -90,6 +102,7 @@ export function AnalysisInputForm({
   setForm,
   activePlaceLabel,
   csvPreview,
+  inspectingCsv = false,
   dragActive,
   setDragActive,
   sampleLoading,
@@ -99,6 +112,7 @@ export function AnalysisInputForm({
   steps,
   fileInputRef,
   onFileChosen,
+  onClearFile,
   onLoadSample,
   onSubmit,
   onStopPolling,
@@ -268,8 +282,10 @@ export function AnalysisInputForm({
               Drag and drop your consumption CSV here, or browse from disk
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Accepts <code className="text-foreground">timestamp / timestamp_utc</code> +{" "}
-              <code className="text-foreground">kwh / energy_kwh / global_active_power / power_w</code> (max 5 MB). 1-minute residential CSVs unlock full CNN NILM circuit detection.
+              Limits: <strong className="text-foreground">max 5 MB</strong> &amp; <strong className="text-foreground">120,000 rows</strong> · Resolution: <strong className="text-foreground">hourly or finer (&le; 3,600s)</strong>.
+              <br />
+              Time column: <code className="text-foreground">timestamp_utc / timestamp / datetime / time</code> or <code className="text-foreground">Date + Time</code> · Consumption:{" "}
+              <code className="text-foreground">energy_kwh / kwh / global_active_power / power_kw / power_w / value</code>.
             </p>
             <input
               ref={fileInputRef}
@@ -283,30 +299,92 @@ export function AnalysisInputForm({
                 void onFileChosen(picked);
               }}
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="mt-3 min-h-[36px] rounded-xl border border-hairline bg-background px-4 py-1.5 text-xs font-medium text-foreground hover:border-glow/40"
-            >
-              Browse CSV File
-            </button>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={inspectingCsv || running}
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[36px] rounded-xl border border-hairline bg-background px-4 py-1.5 text-xs font-medium text-foreground hover:border-glow/40 disabled:opacity-50"
+              >
+                Browse CSV File
+              </button>
+              {csvPreview && onClearFile && (
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={onClearFile}
+                  className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-hairline bg-background px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" /> Clear CSV
+                </button>
+              )}
+            </div>
           </div>
 
+          {inspectingCsv && (
+            <div role="status" className="flex items-center gap-2 rounded-2xl border border-forecast/40 bg-forecast/10 px-4 py-3 text-xs text-forecast">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              <span>Parsing CSV schema &amp; running data-quality checks…</span>
+            </div>
+          )}
+
           {csvPreview && (
-            <div className="rounded-2xl border border-hairline bg-card/60 p-4 text-xs space-y-3">
+            <div className="rounded-2xl border border-hairline bg-card/60 p-4 text-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-medium text-foreground">
+                <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
                   <FileSpreadsheet className="size-4 text-glow shrink-0" aria-hidden="true" />
                   <span>{csvPreview.filename}</span>
                   <span className="font-mono text-[11px] text-muted-foreground">({formatBytes(csvPreview.fileSizeBytes)})</span>
+                  <StatusBadge
+                    tone={csvPreview.valid ? "glow" : "signal"}
+                    label={csvPreview.valid ? "Validated" : "Validation Failed"}
+                  />
                 </div>
-                <div className="flex flex-wrap gap-2 font-mono text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap gap-3 font-mono text-[11px] text-muted-foreground">
                   <span>Rows: {csvPreview.rowCount}</span>
                   <span>Missing/Invalid: {csvPreview.missingValueCount}</span>
                   {csvPreview.detectedTimestampCol && <span>Time: {csvPreview.detectedTimestampCol}</span>}
-                  {csvPreview.detectedValueCol && <span>Value: {csvPreview.detectedValueCol}</span>}
+                  {csvPreview.detectedValueCol && (
+                    <span>
+                      Value: {csvPreview.detectedValueCol}
+                      {csvPreview.detectedValueUnit ? ` (${csvPreview.detectedValueUnit})` : ""}
+                    </span>
+                  )}
                 </div>
               </div>
+
+              {csvPreview.quality && (
+                <div className="space-y-2 border-t border-hairline pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span className="font-mono uppercase tracking-wider">Client Data-Quality Report</span>
+                    <span className="font-mono">
+                      Parser: {csvPreview.quality.parsedVia === "worker" ? "Papa Parse (Web Worker)" : "Papa Parse (Direct)"}
+                      {csvPreview.quality.startUtc && csvPreview.quality.endUtc
+                        ? ` · ${csvPreview.quality.startUtc.slice(0, 16)} → ${csvPreview.quality.endUtc.slice(0, 16)} UTC`
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                    <KpiCard label="Valid Rows" value={`${csvPreview.quality.validRows}`} tone={csvPreview.quality.validRows >= 2 ? "glow" : "signal"} />
+                    <KpiCard label="Sampling Interval" value={formatCadenceLabel(csvPreview.quality.samplingIntervalSeconds)} />
+                    <KpiCard
+                      label="Missing / Invalid"
+                      value={`${csvPreview.quality.missingValues + csvPreview.quality.invalidTimestamps}`}
+                      tone={csvPreview.quality.missingValues + csvPreview.quality.invalidTimestamps > 0 ? "signal" : "neutral"}
+                    />
+                    <KpiCard
+                      label="Duplicate Timestamps"
+                      value={`${csvPreview.quality.duplicateTimestamps}`}
+                      tone={csvPreview.quality.duplicateTimestamps > 0 ? "signal" : "neutral"}
+                    />
+                    <KpiCard
+                      label="Time Gaps"
+                      value={`${csvPreview.quality.gapCount}`}
+                      tone={csvPreview.quality.gapCount > 0 ? "signal" : "neutral"}
+                    />
+                  </div>
+                </div>
+              )}
 
               {csvPreview.error ? (
                 <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
@@ -352,7 +430,7 @@ export function AnalysisInputForm({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={running}
+              disabled={running || inspectingCsv}
               className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-2xl bg-glow px-6 py-3 text-sm font-semibold text-black hover:opacity-90 disabled:opacity-50"
             >
               {running ? (
