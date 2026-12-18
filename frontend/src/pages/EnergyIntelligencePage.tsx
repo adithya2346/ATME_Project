@@ -260,6 +260,7 @@ export default function EnergyIntelligencePage({
         nilm: { status: data.nilm ? "completed" : "failed", error: data.nilm ? null : "Missing NILM output" },
         anomaly: { status: data.anomaly_detection ? "completed" : "failed", error: data.anomaly_detection ? null : "Missing anomaly output" },
       });
+      virtualMeter?.notifications?.reportAnalysis(data);
       setLiveResult(data);
     } catch (err) {
       if (!mountedRef.current) return;

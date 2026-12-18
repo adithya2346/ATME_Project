@@ -1,13 +1,6 @@
-import React, { useRef, useState } from "react";
-import {
-  Bell,
-  ChevronDown,
-  Compass,
-  LogOut,
-  Menu,
-  Radio,
-  X,
-} from "lucide-react";
+import { AlertCenter } from "./AlertCenter";
+import React, { useRef } from "react";
+import { ChevronDown, Compass, LogOut, Menu, Radio, X } from "lucide-react";
 import { Identity } from "./EnergyKit";
 import { useVirtualMeter } from "../context/VirtualMeterContext";
 import { ALL_NAV, type PageKey } from "../lib/navigation";
@@ -43,11 +36,8 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const drawer = useRef<HTMLDialogElement>(null);
-  const inbox = useRef<HTMLDialogElement>(null);
-  const [seen, setSeen] = useState<string[]>([]);
-  const { alerts, connectionStatus, ticks } = useVirtualMeter();
+  const { connectionStatus, ticks } = useVirtualMeter();
   const last = ticks.at(-1);
-  const unread = alerts.filter((a) => !seen.includes(a.id)).length;
   const main: PageKey[] = [
     "overview",
     "myAppliances",
@@ -123,7 +113,9 @@ export function AppShell({
             <Menu />
           </button>
           <div className="greeting">
-            {page === "overview" || page === "myAppliances" || page === "virtual-smart-meter"
+            {page === "overview" ||
+            page === "myAppliances" ||
+            page === "virtual-smart-meter"
               ? "Welcome, " + session.user.full_name.split(" ")[0]
               : ALL_NAV.find((n) => n.key === page)?.label}
             <small>
@@ -153,36 +145,8 @@ export function AppShell({
           >
             <Compass />
           </button>
-          <button
-            aria-label={"Notifications, " + unread + " unread"}
-            onClick={() => {
-              setSeen(alerts.map((a) => a.id));
-              inbox.current?.showModal();
-            }}
-          >
-            <Bell />
-            {unread > 0 && unread}
-          </button>
+          <AlertCenter />
         </div>
-        <dialog ref={inbox} aria-label="Recent alerts" className="inbox">
-          <button
-            className="dismiss"
-            aria-label="Close alerts"
-            onClick={() => inbox.current?.close()}
-          >
-            <X />
-          </button>
-          <h2>Recent alerts</h2>
-          {alerts.length === 0 ? (
-            <p>No meter alerts this session.</p>
-          ) : (
-            alerts.map((a) => (
-              <p key={a.id}>
-                {new Date(a.timestamp).toLocaleString()} · {a.message}
-              </p>
-            ))
-          )}
-        </dialog>
         {children}
       </main>
     </div>

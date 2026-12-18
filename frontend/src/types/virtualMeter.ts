@@ -36,17 +36,6 @@ export interface MeterTickPoint {
   topAppliances: Record<string, number>;
 }
 
-export interface OverloadAlert {
-  id: string;
-  timestamp: string;
-  type: "OVERLOAD" | "CLEARED";
-  totalPowerW: number;
-  maxCapacityW: number;
-  excessPowerW: number;
-  topContributors: Array<{ name: string; powerW: number }>;
-  message: string;
-}
-
 export interface TransmissionLogEntry {
   id: string;
   timestamp: string;

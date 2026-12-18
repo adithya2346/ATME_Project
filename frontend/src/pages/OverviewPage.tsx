@@ -109,27 +109,7 @@ import { Card, Metric } from "../components/EnergyKit";
 import { useOptionalVirtualMeter } from "../context/VirtualMeterContext";
 import type { PageKey } from "../lib/navigation";
 
-function RecentAlerts() {
-  const meter = useOptionalVirtualMeter();
-  return (
-    <Card>
-      <h2>
-        <Radio /> Recent alerts
-      </h2>
-      <div aria-live="polite">
-        {meter?.alerts.length ? (
-          meter.alerts.slice(0, 3).map((a) => (
-            <p key={a.id}>
-              {new Date(a.timestamp).toLocaleTimeString()} · {a.message}
-            </p>
-          ))
-        ) : (
-          <p>No meter alerts this session.</p>
-        )}
-      </div>
-    </Card>
-  );
-}
+import {RecentAlerts,LimitCard} from "../components/AlertCenter";
 
 function MeterOverview({ go }: { go: (key: PageKey) => void }) {
   const meter = useOptionalVirtualMeter();
@@ -141,7 +121,6 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
     activeCount,
     appliances,
     maxCapacityW,
-    loadPct,
     runState,
   } = meter;
   const ready = ticks.length > 0;
@@ -250,30 +229,7 @@ function MeterOverview({ go }: { go: (key: PageKey) => void }) {
             </svg>
           )}
         </Card>
-        <Card>
-          <h2>
-            <ShieldCheck /> Power limit status
-          </h2>
-          <p>
-            {configured
-              ? (loadPct > 100
-                  ? "Overload"
-                  : loadPct >= 80
-                    ? "Near limit"
-                    : "Within limit") +
-                " · " +
-                Math.round(loadPct) +
-                "%"
-              : "Waiting for meter readings"}
-          </p>
-          {configured && (
-            <progress
-              aria-label="Capacity used"
-              value={Math.min(loadPct, 100)}
-              max={100}
-            />
-          )}
-        </Card>
+        <LimitCard/>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import {LimitCard} from "../components/AlertCenter";
 import { useEffect, useRef, useState } from "react";
 import { Settings } from "lucide-react";
 import { AuthSession, V1Building, api } from "../lib/api";
@@ -88,6 +89,7 @@ export default function SettingsPage({ token, user, selectedBuilding, tariffs, o
         subtitle="Manage explicit tariff assumptions per facility and issue org-scoped machine API keys."
       />
 
+      <LimitCard/>
       {(msg || err) && (
         <div role={err ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-xs ${err ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-glow/40 bg-glow/10 text-glow"}`}>
           {err || msg}

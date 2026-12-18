@@ -102,6 +102,8 @@ export function MeterAnalytics() {
     appliances,
     totalPowerW,
     maxCapacityW,
+    notifications,
+    loadZone,
     activeCount,
     loadPct,
     voltage,
@@ -128,7 +130,7 @@ export function MeterAnalytics() {
     [range, ticks, minutes],
   );
   const last = transmissionLogs[0];
-  const over = totalPowerW > maxCapacityW;
+
   const peak = points.length ? Math.max(...points.map((p) => p.peak)) : null;
   const energy = points.reduce((sum, p) => sum + p.kwh, 0);
   const stopped = runState !== "running";
@@ -137,7 +139,7 @@ export function MeterAnalytics() {
       <div className="instrument">
         <Card className="dial">
           <h2>Virtual load</h2>
-          <div className="scale" data-warn={loadPct >= 80}>
+          <div className="scale" data-warn={loadZone !== "normal"}>
             <svg viewBox="0 0 240 156" aria-hidden="true">
               <path
                 d="M22 138 A100 100 0 1 1 218 138"
@@ -176,8 +178,18 @@ export function MeterAnalytics() {
             </div>
           </div>
           <p>
-            {over ? "Overload" : loadPct >= 80 ? "Near limit" : "Power limit"} ·{" "}
-            {maxCapacityW.toLocaleString()} W
+            {loadZone === "overload"
+              ? "Overload"
+              : loadZone === "high"
+                ? "Near limit"
+                : "Within limit"}{" "}
+            · {maxCapacityW.toLocaleString()} W{" "}
+            <button
+              className="alert-link"
+              onClick={() => notifications.setPanel("limit")}
+            >
+              Edit limit
+            </button>
           </p>
           <div className="electrics">
             {[

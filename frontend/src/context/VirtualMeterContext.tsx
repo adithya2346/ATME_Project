@@ -1,3 +1,4 @@
+import { useMeterAlerts } from "../hooks/useMeterAlerts";
 import { startMeterStream } from "../lib/meterStream";
 import { summarize, type Minute } from "../lib/meterHistory";
 import React, {
@@ -14,7 +15,6 @@ import type {
   ApplianceState,
   LoadZone,
   MeterTickPoint,
-  OverloadAlert,
   ScenarioKey,
   SimulationRunState,
   TransmissionLogEntry,
@@ -90,7 +90,8 @@ interface VirtualMeterContextValue {
   topContributors: Array<{ name: string; powerW: number }>;
   ticks: MeterTickPoint[];
   minutes: Minute[];
-  alerts: OverloadAlert[];
+  notifications: ReturnType<typeof useMeterAlerts>;
+  switchOff: (id: string) => void;
   streamingEnabled: boolean;
   transmissionIntervalSec: number;
   backendUrl: string;
@@ -100,7 +101,6 @@ interface VirtualMeterContextValue {
   analyzingAi: boolean;
   aiError: string | null;
   setMaxCapacityW: (watts: number) => void;
-  setWarningThresholdPct: (pct: number) => void;
   setBackendUrl: (url: string) => void;
   setTransmissionIntervalSec: (sec: number) => void;
   setStreamingEnabled: (enabled: boolean) => void;
@@ -207,11 +207,8 @@ function MeterSession({
   const [totalEnergyKwh, setTotalEnergyKwh] = useState<number>(0);
   const [voltage, setVoltage] = useState<number>(230.0);
   const [frequency, setFrequency] = useState<number>(50.0);
-  const [maxCapacityW, setMaxCapacityW] = useState<number>(4000);
-  const [warningThresholdPct, setWarningThresholdPct] = useState<number>(80);
   const [minutes, setMinutes] = useState<Minute[]>([]);
   const [ticks, setTicks] = useState<MeterTickPoint[]>([]);
-  const [alerts, setAlerts] = useState<OverloadAlert[]>([]);
 
   const [streamingEnabled, setStreamingEnabled] = useState<boolean>(true);
   const [transmissionIntervalSec, setTransmissionIntervalSec] =
@@ -230,7 +227,6 @@ function MeterSession({
   const [aiError, setAiError] = useState<string | null>(null);
 
   const spikeBoostRef = useRef<number>(0);
-  const prevOverloadRef = useRef<boolean>(false);
   const latestPayloadRef = useRef<VirtualMeterReadingPayload | null>(null);
 
   const totalPowerW = useMemo(
@@ -243,6 +239,18 @@ function MeterSession({
       ),
     [appliances],
   );
+  const notifications = useMeterAlerts({
+    scope: accountScope,
+    wattsNow: totalPowerW,
+    appliances,
+    connection: connectionStatus,
+  });
+  const {
+    limit: maxCapacityW,
+    setLimit: setMaxCapacityW,
+    loadZone,
+    reportAnalysis,
+  } = notifications;
   const current = useMemo(
     () => Number((totalPowerW / Math.max(voltage, 1)).toFixed(2)),
     [totalPowerW, voltage],
@@ -253,11 +261,6 @@ function MeterSession({
   );
   const isOverload = totalPowerW > maxCapacityW;
   const excessPowerW = Math.max(0, totalPowerW - maxCapacityW);
-  const loadZone: LoadZone = isOverload
-    ? "overload"
-    : loadPct >= warningThresholdPct
-      ? "high"
-      : "normal";
   const activeCount = useMemo(
     () => appliances.filter((a) => a.status === "ON").length,
     [appliances],
@@ -304,42 +307,6 @@ function MeterSession({
     maxCapacityW,
     isOverload,
   ]);
-
-  // Overload transition detector & alert history
-  useEffect(() => {
-    const nowIso = new Date().toISOString();
-    if (isOverload && !prevOverloadRef.current) {
-      prevOverloadRef.current = true;
-      setAlerts((prev) => [
-        {
-          id: `ov-${Date.now()}`,
-          timestamp: nowIso,
-          type: "OVERLOAD",
-          totalPowerW,
-          maxCapacityW,
-          excessPowerW,
-          topContributors,
-          message: `OVERLOAD DETECTED! ${totalPowerW} W exceeds ${maxCapacityW} W limit by ${excessPowerW} W.`,
-        },
-        ...prev.slice(0, 49),
-      ]);
-    } else if (!isOverload && prevOverloadRef.current) {
-      prevOverloadRef.current = false;
-      setAlerts((prev) => [
-        {
-          id: `clr-${Date.now()}`,
-          timestamp: nowIso,
-          type: "CLEARED",
-          totalPowerW,
-          maxCapacityW,
-          excessPowerW: 0,
-          topContributors,
-          message: `Overload cleared: load returned to ${totalPowerW} W (within ${maxCapacityW} W limit).`,
-        },
-        ...prev.slice(0, 49),
-      ]);
-    }
-  }, [isOverload, totalPowerW, maxCapacityW, excessPowerW, topContributors]);
 
   const sample = useRef({ appliances, totalEnergyKwh });
   useEffect(() => {
@@ -465,6 +432,16 @@ function MeterSession({
     pushLog,
   ]);
 
+  const switchOff = useCallback(
+    (id: string) => {
+      setAppliances((prev) =>
+        prev.map((a) =>
+          a.appliance_id === id ? { ...a, status: "OFF", currentPowerW: 0 } : a,
+        ),
+      );
+    },
+    [setAppliances],
+  );
   const toggleAppliance = useCallback(
     (applianceId: string) => {
       setAppliances((prev) =>
@@ -495,14 +472,12 @@ function MeterSession({
   }, []);
   const resetSimulation = useCallback(() => {
     spikeBoostRef.current = 0;
-    prevOverloadRef.current = false;
     setAppliances((prev) =>
       prev.map((a) => ({ ...a, energyKwh: 0, history: [] })),
     );
     setTotalEnergyKwh(0);
     setTicks([]);
     setMinutes([]);
-    setAlerts([]);
     setAiAnalysis(null);
     setAiError(null);
     setRunState("running");
@@ -588,13 +563,14 @@ function MeterSession({
         throw new Error(txt || `HTTP ${res.status}`);
       }
       const data = (await res.json()) as VirtualMeterAiAnalysis;
+      reportAnalysis(data);
       setAiAnalysis(data);
     } catch (err) {
       setAiError((err as Error).message || "AI analysis failed.");
     } finally {
       setAnalyzingAi(false);
     }
-  }, [backendUrl]);
+  }, [backendUrl, reportAnalysis]);
 
   const value: VirtualMeterContextValue = {
     updateInventory,
@@ -609,7 +585,7 @@ function MeterSession({
     current,
     frequency,
     maxCapacityW,
-    warningThresholdPct,
+    warningThresholdPct: 80,
     loadPct,
     loadZone,
     isOverload,
@@ -618,7 +594,8 @@ function MeterSession({
     topContributors,
     ticks,
     minutes,
-    alerts,
+    notifications,
+    switchOff,
     streamingEnabled,
     transmissionIntervalSec,
     backendUrl,
@@ -628,7 +605,6 @@ function MeterSession({
     analyzingAi,
     aiError,
     setMaxCapacityW,
-    setWarningThresholdPct,
     setBackendUrl,
     setTransmissionIntervalSec,
     setStreamingEnabled,
