@@ -25,6 +25,7 @@ const InsightsPage = lazy(() => import("./pages/InsightsPage"));
 const AppliancesPage = lazy(() => import("./pages/AppliancesPage"));
 const MyAppliancesPage = lazy(() => import("./pages/MyAppliancesPage"));
 const ModelsPage = lazy(() => import("./pages/ModelsPage"));
+const LocationWeatherCard = lazy(() => import("./components/LocationWeatherCard"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 export type { PageKey };
@@ -354,6 +355,8 @@ function Workspace({
             />
           )}
           {page === "settings" && (
+            <>
+              <LocationWeatherCard selectedBuildingLabel={selectedBuilding?.display_name} />
             <SettingsPage
               token={session.token}
               user={session.user}
@@ -361,6 +364,7 @@ function Workspace({
               tariffs={ws.tariffs}
               onRefreshAll={ws.refreshOrgLists}
             />
+            </>
           )}
         </Suspense>
     </AppShell>

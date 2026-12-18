@@ -1,0 +1,342 @@
+.wx {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid var(--hairline);
+  background:
+    radial-gradient(ellipse at top right, #12382e, transparent 57%), var(--card);
+  overflow-wrap: anywhere;
+}
+.wx-head,
+.wx-icons,
+.wx h2,
+.wx-city,
+.wx-actions,
+.wx-button,
+.wx-area,
+.wx-link,
+.wx-about,
+.wx-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wx-head,
+.wx-area,
+.wx-about {
+  justify-content: space-between;
+}
+.wx-head h2 {
+  font-size: 18px;
+  font-weight: 550;
+  letter-spacing: -0.45px;
+}
+.wx-head h2 svg,
+.wx-city svg,
+.wx-link,
+.wx-about a {
+  color: var(--glow);
+}
+.wx svg {
+  flex-shrink: 0;
+}
+.wx-intro,
+.wx-position {
+  margin-top: 12px;
+}
+.wx p,
+.wx-source,
+.wx-caption,
+.wx-about,
+.wx-privacy,
+.wx-area,
+.wx-loading {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.wx-icons button,
+.wx-button,
+.wx .recenter {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  width: 40px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid #325249;
+}
+.wx .wx-button {
+  display: inline-flex;
+  width: auto;
+  padding: 0 15px;
+  min-height: 44px;
+  height: auto;
+  font-weight: 550;
+  font-size: 14px;
+}
+.wx .wx-primary {
+  background: var(--glow);
+  border: none;
+  color: var(--background);
+}
+.wx-icons button:hover,
+.wx-button:hover,
+.wx .recenter:hover {
+  border-color: var(--glow);
+  filter: brightness(1.15);
+}
+.wx-area,
+.wx-actions,
+.wx-about {
+  flex-wrap: wrap;
+}
+.wx-actions {
+  margin: 20px 0 14px;
+}
+.wx-privacy summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.wx-privacy {
+  font-size: 12px;
+}
+.wx-position h3 {
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: -0.55px;
+}
+.wx-source {
+  margin: 2px 0 14px 27px;
+}
+.wx-warning,
+.wx-loading {
+  background: var(--background);
+  padding: 14px;
+  border-radius: 12px;
+  margin: 10px 0;
+}
+.wx-warning {
+  color: var(--signal);
+  font-size: 13px;
+}
+.wx-warning b {
+  display: block;
+}
+.workspace > main > .wx {
+  margin-bottom: 24px;
+}
+.wx-warning button {
+  flex: none;
+  white-space: nowrap;
+  min-height: 40px;
+}
+.wx-warning button,
+.map-info button {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.wx-values {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.35fr) 1fr 1fr;
+  gap: 10px;
+}
+.wx-values > div {
+  min-width: 0;
+  background: #07110f70;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+}
+.wx-values > div:first-child {
+  grid-row: span 2;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  padding: 19px;
+  background:
+    radial-gradient(ellipse at 100% 0%, #167f6440, transparent 75%), #0d3029;
+  border-color: #235745;
+}
+.wx-values > div:first-child svg {
+  height: 38px;
+  width: 38px;
+}
+.wx-values > div:first-child .font-mono {
+  font:
+    550 clamp(24px, 5cqw, 36px) / 1.2 "Geist Variable",
+    sans-serif;
+  letter-spacing: -1.2px;
+  margin-bottom: 4px;
+}
+.wx-values > div:not(:first-child) .font-mono {
+  font:
+    550 16px/1.4 "Geist Variable",
+    sans-serif;
+}
+.wx-values > div:not(:first-child) svg {
+  color: var(--glow);
+}
+.wx .wx-about,
+.wx .wx-area {
+  font-size: 12px;
+  gap: 6px;
+}
+.wx-about a:hover,
+.wx-link:hover {
+  text-decoration: underline;
+}
+.wx .wx-about button,
+.wx .wx-link {
+  min-height: 40px !important;
+}
+.wx-area {
+  border-top: 1px solid var(--hairline);
+  padding: 5px 0;
+}
+.wx-area b {
+  font-weight: 550;
+  color: var(--foreground);
+}
+.wx-link {
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.wx-caption {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.wx form {
+  margin: 14px 0;
+  background: var(--background);
+  font-size: 13px;
+}
+.wx form select,
+.wx form input {
+  font-size: 14px;
+  min-height: 43px;
+  min-width: 0;
+  background: var(--card);
+}
+.wx form button {
+  min-height: 42px;
+}
+.wx form [aria-pressed="true"] {
+  background: #0e392d;
+}
+.wx form label {
+  min-width: 0;
+}
+.area-map {
+  position: relative;
+  border-radius: 14px;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+}
+.area-map .map-host {
+  height: 250px;
+  z-index: 0;
+  background: #112822;
+  font-family: inherit;
+}
+.area-map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(158deg) saturate(0.7) brightness(0.87);
+}
+.area-map .leaflet-control-zoom a {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--hairline);
+  line-height: 34px;
+  width: 34px;
+  height: 34px;
+}
+.area-map .leaflet-control-zoom a:hover {
+  background: var(--surface);
+}
+.area-map .leaflet-container .leaflet-control-attribution {
+  background: var(--background);
+  color: var(--foreground);
+  padding: 3px 8px;
+}
+.area-map .leaflet-container .leaflet-control-attribution a {
+  color: var(--glow);
+}
+.wx .recenter {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+}
+.map-info {
+  position: absolute;
+  bottom: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 14px;
+  background: var(--background);
+  font-size: 12px;
+  border-radius: 10px;
+  width: max-content;
+  max-width: 90%;
+}
+@container (max-width:530px) {
+  .wx-values {
+    grid-template-columns: 1fr 1fr;
+  }
+  .wx-values > div:first-child {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    grid-column: span 2;
+    grid-row: auto;
+    padding: 16px;
+  }
+  .wx-actions .wx-button {
+    flex: 1 1 100%;
+  }
+  .wx form .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .wx-about a {
+    width: 100%;
+  }
+  .wx-position h3 {
+    font-size: 18px;
+  }
+}
+@media (max-width: 639px) {
+  .wx {
+    padding: 16px;
+  }
+}
+
+.overview .duo:has(.area-map) > section {
+  grid-column: 1/-1;
+}
+.overview .duo:has(.area-map) .notice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 18px;
+}
+@container (min-width:900px) {
+  .wx-content:has(.area-map) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    column-gap: 24px;
+  }
+  .wx-content:has(.area-map) > :not(.area-map) {
+    grid-column: 1;
+  }
+  .wx-content .area-map {
+    grid-column: 2;
+    grid-row: 1 / span 5;
+    min-height: 270px;
+  }
+  .wx-content .map-host {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
+}

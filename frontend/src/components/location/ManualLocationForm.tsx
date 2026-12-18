@@ -10,17 +10,24 @@ export function ManualLocationForm({
   onDone,
 }: {
   focusRing: string;
-  onSelectCurated: (preset: CuratedLocation, authorizeWeather?: boolean) => void;
+  onSelectCurated: (
+    preset: CuratedLocation,
+    authorizeWeather?: boolean,
+  ) => void;
   onSelectCoordinates: (
     latitude: number,
     longitude: number,
-    options?: { label?: string; authorizeWeather?: boolean }
+    options?: { label?: string; authorizeWeather?: boolean },
   ) => Promise<void>;
   onSetLabelOnly: (label: string) => void;
   onDone: () => void;
 }) {
-  const [manualMode, setManualMode] = useState<"curated" | "coords" | "label">("curated");
-  const [selectedPresetId, setSelectedPresetId] = useState(CURATED_LOCATIONS[0].id);
+  const [manualMode, setManualMode] = useState<"curated" | "coords" | "label">(
+    "curated",
+  );
+  const [selectedPresetId, setSelectedPresetId] = useState(
+    CURATED_LOCATIONS[0].id,
+  );
   const [latInput, setLatInput] = useState("");
   const [lngInput, setLngInput] = useState("");
   const [labelInput, setLabelInput] = useState("");
@@ -40,11 +47,25 @@ export function ManualLocationForm({
     if (manualMode === "coords") {
       const lat = Number(latInput);
       const lng = Number(lngInput);
-      if (!latInput.trim() || !lngInput.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-        setManualError("Enter finite coordinates: latitude [-90, 90], longitude [-180, 180].");
+      if (
+        !latInput.trim() ||
+        !lngInput.trim() ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180
+      ) {
+        setManualError(
+          "Enter finite coordinates: latitude [-90, 90], longitude [-180, 180].",
+        );
         return;
       }
-      await onSelectCoordinates(lat, lng, { label: labelInput.trim() || undefined, authorizeWeather: true });
+      await onSelectCoordinates(lat, lng, {
+        label: labelInput.trim() || undefined,
+        authorizeWeather: true,
+      });
       setLabelInput("");
       onDone();
       return;
@@ -59,12 +80,18 @@ export function ManualLocationForm({
   };
 
   return (
-    <form onSubmit={(e) => void handleManualSubmit(e)} className="rounded-2xl border border-hairline bg-card/75 p-4 space-y-3 text-xs">
+    <form
+      onSubmit={(e) => void handleManualSubmit(e)}
+      className="rounded-2xl border border-hairline bg-card/75 p-4 space-y-3 text-xs"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           aria-pressed={manualMode === "curated"}
-          onClick={() => setManualMode("curated")}
+          onClick={() => {
+            setManualError(null);
+            setManualMode("curated");
+          }}
           className={`rounded-lg px-2.5 py-1 border ${manualMode === "curated" ? "border-glow bg-glow/15 text-glow" : "border-hairline text-muted-foreground"} ${focusRing}`}
         >
           Verified City Presets
@@ -72,7 +99,10 @@ export function ManualLocationForm({
         <button
           type="button"
           aria-pressed={manualMode === "coords"}
-          onClick={() => setManualMode("coords")}
+          onClick={() => {
+            setManualError(null);
+            setManualMode("coords");
+          }}
           className={`rounded-lg px-2.5 py-1 border ${manualMode === "coords" ? "border-glow bg-glow/15 text-glow" : "border-hairline text-muted-foreground"} ${focusRing}`}
         >
           Coordinates
@@ -80,7 +110,10 @@ export function ManualLocationForm({
         <button
           type="button"
           aria-pressed={manualMode === "label"}
-          onClick={() => setManualMode("label")}
+          onClick={() => {
+            setManualError(null);
+            setManualMode("label");
+          }}
           className={`rounded-lg px-2.5 py-1 border ${manualMode === "label" ? "border-glow bg-glow/15 text-glow" : "border-hairline text-muted-foreground"} ${focusRing}`}
         >
           Label Only (No Weather)
@@ -104,7 +137,10 @@ export function ManualLocationForm({
               ))}
             </select>
           </label>
-          <button type="submit" className={`rounded-xl bg-glow px-4 py-2 font-semibold text-black ${focusRing}`}>
+          <button
+            type="submit"
+            className={`rounded-xl bg-glow px-4 py-2 font-semibold text-black ${focusRing}`}
+          >
             Apply Location
           </button>
         </div>
@@ -142,7 +178,10 @@ export function ManualLocationForm({
               className={`w-full rounded-xl border border-hairline bg-background px-3 py-2 ${focusRing}`}
             />
           </label>
-          <button type="submit" className={`rounded-xl bg-glow px-4 py-2 font-semibold text-black ${focusRing}`}>
+          <button
+            type="submit"
+            className={`rounded-xl bg-glow px-4 py-2 font-semibold text-black ${focusRing}`}
+          >
             Apply Coordinates
           </button>
         </div>
@@ -151,7 +190,9 @@ export function ManualLocationForm({
       {manualMode === "label" && (
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 flex-1 min-w-[200px]">
-            <span>City or region label (displays label without fabricating weather)</span>
+            <span>
+              City or region label (displays label without fabricating weather)
+            </span>
             <input
               aria-label="Manual city label"
               value={labelInput}
@@ -160,13 +201,20 @@ export function ManualLocationForm({
               className={`w-full rounded-xl border border-hairline bg-background px-3 py-2 ${focusRing}`}
             />
           </label>
-          <button type="submit" className={`rounded-xl bg-glow px-4 py-2 font-semibold text-black ${focusRing}`}>
+          <button
+            type="submit"
+            className={`rounded-xl bg-glow px-4 py-2 font-semibold text-black ${focusRing}`}
+          >
             Set Label Only
           </button>
         </div>
       )}
 
-      {manualError && <p role="alert" className="text-destructive">{manualError}</p>}
+      {manualError && (
+        <p role="alert" className="text-destructive">
+          {manualError}
+        </p>
+      )}
     </form>
   );
 }

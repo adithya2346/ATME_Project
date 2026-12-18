@@ -25,7 +25,9 @@ export const WEATHER_VARIABLES: ReadonlyArray<string> = [
 ];
 
 // Official WMO weather interpretation codes (Open-Meteo documentation)
-export const WMO_CODE_MAP: Readonly<Record<number, { label: string; iconKey: string }>> = {
+export const WMO_CODE_MAP: Readonly<
+  Record<number, { label: string; iconKey: string }>
+> = {
   0: { label: "Clear sky", iconKey: "clear" },
   1: { label: "Mainly clear", iconKey: "partly_cloudy" },
   2: { label: "Partly cloudy", iconKey: "partly_cloudy" },
@@ -57,27 +59,49 @@ export const WMO_CODE_MAP: Readonly<Record<number, { label: string; iconKey: str
 };
 
 const COMPASS_16 = [
-  "N", "NNE", "NE", "ENE",
-  "E", "ESE", "SE", "SSE",
-  "S", "SSW", "SW", "WSW",
-  "W", "WNW", "NW", "NNW",
+  "N",
+  "NNE",
+  "NE",
+  "ENE",
+  "E",
+  "ESE",
+  "SE",
+  "SSE",
+  "S",
+  "SSW",
+  "SW",
+  "WSW",
+  "W",
+  "WNW",
+  "NW",
+  "NNW",
 ] as const;
 
 export function roundCoordinate2(coord: number): number {
   if (!Number.isFinite(coord)) {
-    throw new WeatherServiceError("INVALID_COORDINATES", "Coordinate must be a finite number.");
+    throw new WeatherServiceError(
+      "INVALID_COORDINATES",
+      "Coordinate must be a finite number.",
+    );
   }
   const rounded = Math.round(coord * 100) / 100;
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-export function makeWeatherCacheKey(latitude: number, longitude: number): string {
+export function makeWeatherCacheKey(
+  latitude: number,
+  longitude: number,
+): string {
   const lat = roundCoordinate2(latitude);
   const lng = roundCoordinate2(longitude);
   return `${lat.toFixed(2)},${lng.toFixed(2)}`;
 }
 
-export function mapWmoCode(rawCode: unknown): { code: number | null; label: string; iconKey: string } {
+export function mapWmoCode(rawCode: unknown): {
+  code: number | null;
+  label: string;
+  iconKey: string;
+} {
   if (typeof rawCode !== "number" || !Number.isInteger(rawCode)) {
     return { code: null, label: "Conditions unavailable", iconKey: "unknown" };
   }
@@ -89,7 +113,12 @@ export function mapWmoCode(rawCode: unknown): { code: number | null; label: stri
 }
 
 export function degreesToCompass(deg: unknown): string | null {
-  if (typeof deg !== "number" || !Number.isFinite(deg) || deg < 0 || deg > 360) {
+  if (
+    typeof deg !== "number" ||
+    !Number.isFinite(deg) ||
+    deg < 0 ||
+    deg > 360
+  ) {
     return null;
   }
   const normalized = ((deg % 360) + 360) % 360;
@@ -107,25 +136,37 @@ export function formatUtcOffset(offsetSeconds: number | null): string {
   return `${sign}${hh}:${mm}`;
 }
 
-export function formatProviderTimestamp(rawTime: unknown, utcOffsetSeconds: number | null): string | null {
+export function formatProviderTimestamp(
+  rawTime: unknown,
+  utcOffsetSeconds: number | null,
+): string | null {
   if (typeof rawTime !== "string" || !rawTime.trim()) return null;
   const trimmed = rawTime.trim();
   // Preserve already timezone-explicit ISO strings; otherwise append provider's explicit UTC offset
   const hasOffset = /([zZ]|[+-]\d{2}:\d{2})$/.test(trimmed);
-  const candidate = hasOffset ? trimmed : `${trimmed}:00`.slice(0, 19) + formatUtcOffset(utcOffsetSeconds);
+  const candidate = hasOffset
+    ? trimmed
+    : `${trimmed}:00`.slice(0, 19) + formatUtcOffset(utcOffsetSeconds);
   const parsed = Date.parse(candidate);
   if (Number.isNaN(parsed)) return null;
   return candidate;
 }
 
 export class WeatherServiceError extends Error {
-  code: "INVALID_COORDINATES" | "RATE_LIMITED" | "TIMEOUT" | "UPSTREAM_HTTP" | "MALFORMED_RESPONSE" | "NETWORK" | "COOLDOWN";
+  code:
+    | "INVALID_COORDINATES"
+    | "RATE_LIMITED"
+    | "TIMEOUT"
+    | "UPSTREAM_HTTP"
+    | "MALFORMED_RESPONSE"
+    | "NETWORK"
+    | "COOLDOWN";
   httpStatus?: number;
   retryAfterSeconds?: number;
   constructor(
     code: WeatherServiceError["code"],
     message: string,
-    opts?: { httpStatus?: number; retryAfterSeconds?: number }
+    opts?: { httpStatus?: number; retryAfterSeconds?: number },
   ) {
     super(message);
     this.code = code;
@@ -134,7 +175,11 @@ export class WeatherServiceError extends Error {
   }
 }
 
-function readFiniteNumber(obj: Record<string, unknown>, key: string, missing: string[]): number | null {
+function readFiniteNumber(
+  obj: Record<string, unknown>,
+  key: string,
+  missing: string[],
+): number | null {
   if (!(key in obj) || obj[key] === null || obj[key] === undefined) {
     missing.push(key);
     return null;
@@ -147,31 +192,52 @@ function readFiniteNumber(obj: Record<string, unknown>, key: string, missing: st
   return val;
 }
 
-export function normalizeOpenMeteoResponse(raw: unknown, fetchedAtMs: number): NormalizedWeather {
+export function normalizeOpenMeteoResponse(
+  raw: unknown,
+  fetchedAtMs: number,
+): NormalizedWeather {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new WeatherServiceError("MALFORMED_RESPONSE", "Weather provider returned a non-object payload.");
+    throw new WeatherServiceError(
+      "MALFORMED_RESPONSE",
+      "Weather provider returned a non-object payload.",
+    );
   }
   const payload = raw as Record<string, unknown>;
   const current = payload.current;
   if (!current || typeof current !== "object" || Array.isArray(current)) {
-    throw new WeatherServiceError("MALFORMED_RESPONSE", "Weather provider response missing 'current' object.");
+    throw new WeatherServiceError(
+      "MALFORMED_RESPONSE",
+      "Weather provider response missing 'current' object.",
+    );
   }
   const curObj = current as Record<string, unknown>;
   const missing: string[] = [];
 
   const utcOffsetSeconds =
-    typeof payload.utc_offset_seconds === "number" && Number.isFinite(payload.utc_offset_seconds)
+    typeof payload.utc_offset_seconds === "number" &&
+    Number.isFinite(payload.utc_offset_seconds)
       ? Math.trunc(payload.utc_offset_seconds)
       : null;
-  const timezone = typeof payload.timezone === "string" && payload.timezone.trim() ? payload.timezone.trim() : null;
+  const timezone =
+    typeof payload.timezone === "string" && payload.timezone.trim()
+      ? payload.timezone.trim()
+      : null;
   const modelTimeIso = formatProviderTimestamp(curObj.time, utcOffsetSeconds);
   if (!modelTimeIso) {
     missing.push("time");
   }
 
   const temperatureC = readFiniteNumber(curObj, "temperature_2m", missing);
-  const apparentTemperatureC = readFiniteNumber(curObj, "apparent_temperature", missing);
-  const relativeHumidityPct = readFiniteNumber(curObj, "relative_humidity_2m", missing);
+  const apparentTemperatureC = readFiniteNumber(
+    curObj,
+    "apparent_temperature",
+    missing,
+  );
+  const relativeHumidityPct = readFiniteNumber(
+    curObj,
+    "relative_humidity_2m",
+    missing,
+  );
   const precipitationMm = readFiniteNumber(curObj, "precipitation", missing);
   const rainMm = readFiniteNumber(curObj, "rain", missing);
   const cloudCoverPct = readFiniteNumber(curObj, "cloud_cover", missing);
@@ -231,7 +297,11 @@ export interface WeatherServiceOptions {
 
 export class WeatherService {
   private readonly cache = new Map<string, CacheEntry>();
-  private readonly inFlight = new Map<string, Promise<NormalizedWeather>>();
+  private readonly inFlight = new Map<
+    string,
+    { promise: Promise<NormalizedWeather>; signal?: AbortSignal }
+  >();
+  private readonly blockedUntil = new Map<string, number>();
   private readonly lastRefreshByKey = new Map<string, number>();
 
   private readonly cacheTtlMs: number;
@@ -246,7 +316,8 @@ export class WeatherService {
   constructor(options: WeatherServiceOptions = {}) {
     this.cacheTtlMs = options.cacheTtlMs ?? WEATHER_CACHE_TTL_MS;
     this.maxStaleAgeMs = options.maxStaleAgeMs ?? WEATHER_MAX_STALE_AGE_MS;
-    this.refreshCooldownMs = options.refreshCooldownMs ?? WEATHER_REFRESH_COOLDOWN_MS;
+    this.refreshCooldownMs =
+      options.refreshCooldownMs ?? WEATHER_REFRESH_COOLDOWN_MS;
     this.timeoutMs = options.timeoutMs ?? WEATHER_REQUEST_TIMEOUT_MS;
     this.maxEntries = options.maxEntries ?? WEATHER_CACHE_MAX_ENTRIES;
     this.maxRetries = options.maxRetries ?? WEATHER_MAX_RETRIES;
@@ -258,6 +329,7 @@ export class WeatherService {
     this.cache.clear();
     this.inFlight.clear();
     this.lastRefreshByKey.clear();
+    this.blockedUntil.clear();
   }
 
   getCacheSize(): number {
@@ -276,7 +348,10 @@ export class WeatherService {
     this.cache.set(key, { weather, storedAtMs: ts });
   }
 
-  getCachedFresh(latitude: number, longitude: number): NormalizedWeather | null {
+  getCachedFresh(
+    latitude: number,
+    longitude: number,
+  ): NormalizedWeather | null {
     const key = makeWeatherCacheKey(latitude, longitude);
     const entry = this.cache.get(key);
     if (!entry) return null;
@@ -290,7 +365,10 @@ export class WeatherService {
     return null;
   }
 
-  getCachedStale(latitude: number, longitude: number): NormalizedWeather | null {
+  getCachedStale(
+    latitude: number,
+    longitude: number,
+  ): NormalizedWeather | null {
     const key = makeWeatherCacheKey(latitude, longitude);
     const entry = this.cache.get(key);
     if (!entry) return null;
@@ -316,7 +394,10 @@ export class WeatherService {
     return `${OPEN_METEO_ENDPOINT}?${params.toString()}`;
   }
 
-  private async fetchOnce(url: string, outerSignal?: AbortSignal): Promise<NormalizedWeather> {
+  private async fetchOnce(
+    url: string,
+    outerSignal?: AbortSignal,
+  ): Promise<NormalizedWeather> {
     const controller = new AbortController();
     const onOuterAbort = () => controller.abort();
     if (outerSignal) {
@@ -332,30 +413,53 @@ export class WeatherService {
       const resp = await this.fetcher(url, { signal: controller.signal });
       if (resp.status === 429) {
         const retryHdr = resp.headers?.get?.("Retry-After");
-        const parsedRetry = retryHdr ? Number.parseInt(retryHdr, 10) : NaN;
-        throw new WeatherServiceError("RATE_LIMITED", "Weather provider rate limit reached.", {
-          httpStatus: 429,
-          retryAfterSeconds: Number.isFinite(parsedRetry) ? parsedRetry : undefined,
-        });
+        const parsedRetry = !retryHdr
+          ? NaN
+          : /^\d+$/.test(retryHdr)
+            ? Number(retryHdr)
+            : Math.ceil((Date.parse(retryHdr) - this.now()) / 1000);
+        throw new WeatherServiceError(
+          "RATE_LIMITED",
+          "Weather provider rate limit reached.",
+          {
+            httpStatus: 429,
+            retryAfterSeconds: Number.isFinite(parsedRetry)
+              ? parsedRetry
+              : undefined,
+          },
+        );
       }
       if (!resp.ok) {
-        throw new WeatherServiceError("UPSTREAM_HTTP", `Weather provider returned HTTP ${resp.status}.`, {
-          httpStatus: resp.status,
-        });
+        throw new WeatherServiceError(
+          "UPSTREAM_HTTP",
+          `Weather provider returned HTTP ${resp.status}.`,
+          {
+            httpStatus: resp.status,
+          },
+        );
       }
       let json: unknown;
       try {
         json = await resp.json();
       } catch {
-        throw new WeatherServiceError("MALFORMED_RESPONSE", "Weather provider returned invalid JSON.");
+        throw new WeatherServiceError(
+          "MALFORMED_RESPONSE",
+          "Weather provider returned invalid JSON.",
+        );
       }
       return normalizeOpenMeteoResponse(json, this.now());
     } catch (err) {
       if (err instanceof WeatherServiceError) throw err;
       if ((err as Error)?.name === "AbortError") {
-        throw new WeatherServiceError(outerSignal?.aborted ? "NETWORK" : "TIMEOUT", "Weather request timed out or was cancelled.");
+        throw new WeatherServiceError(
+          outerSignal?.aborted ? "NETWORK" : "TIMEOUT",
+          "Weather request timed out or was cancelled.",
+        );
       }
-      throw new WeatherServiceError("NETWORK", `Weather request failed (${(err as Error)?.message || "network error"}).`);
+      throw new WeatherServiceError(
+        "NETWORK",
+        `Weather request failed (${(err as Error)?.message || "network error"}).`,
+      );
     } finally {
       clearTimeout(timer);
       if (outerSignal) {
@@ -367,10 +471,20 @@ export class WeatherService {
   async getCurrentWeather(
     latitude: number,
     longitude: number,
-    options?: { forceRefresh?: boolean; signal?: AbortSignal }
+    options?: { forceRefresh?: boolean; signal?: AbortSignal },
   ): Promise<NormalizedWeather> {
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-      throw new WeatherServiceError("INVALID_COORDINATES", "Valid latitude and longitude are required.");
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      throw new WeatherServiceError(
+        "INVALID_COORDINATES",
+        "Valid latitude and longitude are required.",
+      );
     }
     const lat2 = roundCoordinate2(latitude);
     const lng2 = roundCoordinate2(longitude);
@@ -379,16 +493,29 @@ export class WeatherService {
     if (!options?.forceRefresh) {
       const fresh = this.getCachedFresh(lat2, lng2);
       if (fresh) return fresh;
-    } else {
+    }
+    const wait = (this.blockedUntil.get(key) ?? 0) - this.now();
+    if (wait > 0)
+      throw new WeatherServiceError(
+        "COOLDOWN",
+        "Weather rate limit reached. Try again in " +
+          Math.ceil(wait / 1000) +
+          " seconds.",
+      );
+    this.blockedUntil.delete(key);
+    if (options?.forceRefresh) {
       const last = this.lastRefreshByKey.get(key);
       if (last !== undefined && this.now() - last < this.refreshCooldownMs) {
-        throw new WeatherServiceError("COOLDOWN", "Please wait briefly before refreshing weather again.");
+        throw new WeatherServiceError(
+          "COOLDOWN",
+          "Please wait briefly before refreshing weather again.",
+        );
       }
     }
 
     const existingFlight = this.inFlight.get(key);
-    if (existingFlight) {
-      return existingFlight;
+    if (existingFlight && !existingFlight.signal?.aborted) {
+      return existingFlight.promise;
     }
 
     const url = this.buildUrl(lat2, lng2);
@@ -398,19 +525,38 @@ export class WeatherService {
       while (true) {
         try {
           const data = await this.fetchOnce(url, options?.signal);
+          if (options?.signal?.aborted)
+            throw new WeatherServiceError("NETWORK", "Request cancelled.");
           this.lastRefreshByKey.set(key, this.now());
           this.setCache(key, data, this.now());
           return data;
         } catch (err) {
-          const wErr = err instanceof WeatherServiceError ? err : new WeatherServiceError("NETWORK", String(err));
-          if (wErr.code === "RATE_LIMITED") {
+          const wErr =
+            err instanceof WeatherServiceError
+              ? err
+              : new WeatherServiceError("NETWORK", String(err));
+          if (!options?.signal?.aborted && wErr.code === "RATE_LIMITED") {
+            this.blockedUntil.set(
+              key,
+              this.now() +
+                Math.max(
+                  this.refreshCooldownMs,
+                  (wErr.retryAfterSeconds ?? 30) * 1000,
+                ),
+            );
             this.lastRefreshByKey.set(key, this.now());
           }
           const isClientError =
             wErr.code === "MALFORMED_RESPONSE" ||
             wErr.code === "RATE_LIMITED" ||
-            (wErr.httpStatus !== undefined && wErr.httpStatus >= 400 && wErr.httpStatus < 500);
-          if (attempt < this.maxRetries && !isClientError && !options?.signal?.aborted) {
+            (wErr.httpStatus !== undefined &&
+              wErr.httpStatus >= 400 &&
+              wErr.httpStatus < 500);
+          if (
+            attempt < this.maxRetries &&
+            !isClientError &&
+            !options?.signal?.aborted
+          ) {
             attempt += 1;
             continue;
           }
@@ -418,10 +564,10 @@ export class WeatherService {
         }
       }
     })().finally(() => {
-      this.inFlight.delete(key);
+      if (this.inFlight.get(key)?.promise === run) this.inFlight.delete(key);
     });
 
-    this.inFlight.set(key, run);
+    this.inFlight.set(key, { promise: run, signal: options?.signal });
     return run;
   }
 }
