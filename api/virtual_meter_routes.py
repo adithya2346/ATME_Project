@@ -10,7 +10,12 @@ import anyio
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from universal.virtual_meter import analyze_virtual_meter_readings, get_virtual_meter_store
+from universal.virtual_meter import (
+    MIN_LIVE_WINDOW_READINGS,
+    analyze_virtual_meter_readings,
+    analyze_virtual_meter_step,
+    get_virtual_meter_store,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +61,7 @@ def virtual_meter_health() -> dict[str, Any]:
         "status": "connected",
         "source": "virtual_smart_meter",
         "stored_readings": len(store.list_readings(limit=3600)),
+        "min_window_readings": MIN_LIVE_WINDOW_READINGS,
         "latest_timestamp": recent[-1]["timestamp"] if recent else None,
         "websocket_supported": True,
     }
@@ -95,14 +101,12 @@ def reset_virtual_meter_readings() -> dict[str, Any]:
     return {"cleared": cleared, "source": "virtual_smart_meter"}
 
 
-@virtual_meter_router.post("/analyze")
-async def analyze_virtual_meter(request: AnalyzeMeterRequest | None = None) -> dict[str, Any]:
-    store = get_virtual_meter_store()
+def _resolve_readings(store: Any, request: AnalyzeMeterRequest | None) -> list[dict[str, Any]]:
+    """Persist any inline request readings into the bounded store and return full window context."""
     if request and request.readings:
         for item in request.readings:
             store.append(item.model_dump())
         readings = [r.model_dump() for r in request.readings]
-        # Combine with stored history so hourly/1-min models have full context
         stored = store.list_readings(limit=3600)
         if len(stored) >= len(readings):
             readings = stored
@@ -114,7 +118,13 @@ async def analyze_virtual_meter(request: AnalyzeMeterRequest | None = None) -> d
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No virtual smart meter readings available. Start the simulation or transmit readings first.",
         )
+    return readings
 
+
+@virtual_meter_router.post("/analyze")
+async def analyze_virtual_meter(request: AnalyzeMeterRequest | None = None) -> dict[str, Any]:
+    store = get_virtual_meter_store()
+    readings = _resolve_readings(store, request)
     cat = request.building_category if request else "Residential"
     try:
         return await anyio.to_thread.run_sync(
@@ -124,7 +134,33 @@ async def analyze_virtual_meter(request: AnalyzeMeterRequest | None = None) -> d
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Virtual smart meter AI analysis failed")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Virtual smart meter AI analysis failed on server.",
+        ) from exc
+
+
+@virtual_meter_router.post("/analyze/{step}")
+async def analyze_virtual_meter_single_step(
+    step: Literal["forecasting", "nilm", "anomaly"],
+    request: AnalyzeMeterRequest | None = None,
+) -> dict[str, Any]:
+    """Run one sequential stage (`forecasting` -> `nilm` -> `anomaly`) over buffered meter telemetry."""
+    store = get_virtual_meter_store()
+    readings = _resolve_readings(store, request)
+    cat = request.building_category if request else "Residential"
+    try:
+        return await anyio.to_thread.run_sync(
+            lambda: analyze_virtual_meter_step(readings, step=step, building_category=cat)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Virtual smart meter AI step '%s' failed", step)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Virtual smart meter {step} step failed on server.",
+        ) from exc
 
 
 @virtual_meter_router.websocket("/ws")

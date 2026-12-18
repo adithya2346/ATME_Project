@@ -1,0 +1,43 @@
+{
+  "color": {
+    "canvas": "#07110F",
+    "card": "#0D1C1B",
+    "raised": "#102723",
+    "accent": "#00E88F",
+    "teal": "#00C9B7",
+    "warning": "#FFB52E",
+    "text": "#F4F7F5",
+    "muted": "#A5B5B0",
+    "border": "#204039"
+  },
+  "spacing": [
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    32,
+    40
+  ],
+  "radius": {
+    "control": 10,
+    "panel": 18,
+    "hero": 24
+  },
+  "type": {
+    "family": "Geist Variable",
+    "caption": 12,
+    "body": 14,
+    "section": 18,
+    "title": 30,
+    "metric": 32
+  },
+  "layout": {
+    "sidebar": 248,
+    "gutter": 32,
+    "gap": 16,
+    "tablet": 1024,
+    "mobile": 640
+  }
+}

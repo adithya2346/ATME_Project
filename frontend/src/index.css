@@ -1,0 +1,151 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --radius: 1.125rem;
+  --background: #07110F;
+  --surface: #102723;
+  --brand: #00C9B7;
+  --glow: #00E88F;
+  --signal: #FFB52E;
+  --forecast: #00C9B7;
+  --foreground: #F4F7F5;
+  --hairline: #204039;
+  --control-border: #3F7669;
+  --card: #0D1C1B;
+  --popover: #102723;
+  --muted: #102723;
+  --muted-foreground: #A5B5B0;
+  --destructive: #FFB52E;
+  /* Chart & spacing scale tokens */
+  --chart-actual: var(--glow);
+  --chart-forecast: var(--forecast);
+  --chart-baseline: var(--muted-foreground);
+  --chart-grid: oklch(0.965 0.006 110 / 8%);
+  --space-panel: 1.25rem;
+  --shadow-panel: 0 1px 2px oklch(0 0 0 / 35%);
+  --motion-fast: 150ms;
+}
+
+@layer base {
+  * {
+    border-color: var(--hairline);
+  }
+
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: "tnum" 1, "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--glow);
+    outline-offset: 2px;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    border-color: var(--control-border);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+.glass-panel {
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--surface) 62%, var(--background)) 0%,
+    color-mix(in oklab, var(--background) 94%, transparent) 55%
+  );
+  border: 1px solid var(--hairline);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent),
+    0 24px 60px -36px oklch(0 0 0 / 75%);
+}
+
+.glass-pill {
+  background: color-mix(in oklab, var(--surface) 55%, transparent);
+  border: 1px solid var(--hairline);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+.app-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 4%, transparent) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 25%, black 20%, transparent 78%);
+}
+
+@media (max-width: 639px) {
+  .glass-panel {
+    background: var(--card);
+    box-shadow: var(--shadow-panel);
+  }
+}
+
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  select,
+  input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  aside.rail,
+  .toolstrip,
+  dialog {
+    display: none !important;
+  }
+
+  .workspace {
+    display: block !important;
+    grid-template-columns: 1fr !important;
+  }
+
+  main {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .glass-panel,
+  .glass-pill {
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+}

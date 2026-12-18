@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" aria-hidden="true">
+<defs><linearGradient id="wall" x2="1" y2="1"><stop stop-color="#00e88f" stop-opacity=".45"/><stop offset="1" stop-color="#002821"/></linearGradient>
+<pattern id="mesh" width="48" height="24" patternUnits="userSpaceOnUse"><path d="M0 12L24 0 48 12 24 24Z" stroke="#00c9b7" fill="none" opacity=".22"/></pattern></defs>
+<path fill="url(#mesh)" d="M0 156L160 76 320 156 160 236Z"/>
+<g stroke="#00e88f" fill="url(#wall)" stroke-linejoin="round">
+<path d="M41 157L165 95 281 153 157 215Z" fill="#092822"/>
+<path d="M41 157v8l116 58 124-62v-8l-124 62Z"/>
+<path d="M79 151V95l42-62 54 41v125Z"/>
+<path d="M175 199V74l72-36v125Z" fill="#07352e"/>
+<path d="M67 101l54-78 64 54 75-38-64-38-75 22" fill="#146252"/>
+<path d="M121 23l64 54 75-38-64-38Z" fill="#0a3b32"/>
+<path d="M138 37l75-26M154 51l75-31M170 64l75-34M145 15l65 49M170 8l65 44" fill="none" opacity=".65"/>
+<path d="M191 168v-57l41-21v58Z M211 101v57 M89 145v-36l16 8v36Z"/>
+<path d="M142 76l-25 34 17 7-6 30 25-37-17-7Z" fill="#00e88f"/>
+<path d="M0 181l47-23 40 20 31-16M226 175l36 18 58-29" fill="none"/>
+<circle cx="47" cy="158" r="4"/><circle cx="262" cy="193" r="4"/></g></svg>
