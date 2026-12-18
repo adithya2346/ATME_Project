@@ -7,7 +7,7 @@ import { scrubLegacySessionStorage, sessionFromMe } from "./lib/session";
 import { useWorkspaceData } from "./hooks/useWorkspaceData";
 import { AppShell } from "./components/AppShell";
 import { AuthScreen } from "./components/AuthScreen";
-import { Backdrop } from "./components/EnergixBrand";
+import { Skeleton } from "./components/EnergyKit";
 import OnboardingWizard from "./components/OnboardingWizard";
 import { RootErrorBoundary } from "./components/RootErrorBoundary";
 import { LocationWeatherProvider } from "./context/LocationWeatherContext";
@@ -54,17 +54,18 @@ export default function App() {
     };
   }, []);
 
+  const MeterScope = session ? VirtualMeterProvider : React.Fragment;
   return (
     <RootErrorBoundary>
       <LocationWeatherProvider token={session?.token ?? null}>
-        <VirtualMeterProvider>
+        <MeterScope key={session?.token ?? "guest"}>
           <Workspace
             key={session ? `${session.user.org_id}:${session.user.id}:${session.token}` : "signed-out"}
             session={session}
             sessionChecked={sessionChecked}
             setSession={setSession}
           />
-        </VirtualMeterProvider>
+        </MeterScope>
       </LocationWeatherProvider>
     </RootErrorBoundary>
   );
@@ -84,7 +85,7 @@ function Workspace({
   const [selectedBid, setSelectedBid] = useState(initialRoute.buildingId ?? "");
   const [energyJobId, setEnergyJobId] = useState<string | null>(initialRoute.jobId);
   const [invalidRouteNotice, setInvalidRouteNotice] = useState<string | null>(initialRoute.invalidPath);
-  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   const handleLogout = useCallback(async () => {
     if (session?.token) {
@@ -99,6 +100,12 @@ function Workspace({
     scrubLegacySessionStorage();
     setSession(null);
   }, [setSession]);
+
+  useEffect(() => {
+    if (!session) return;
+    window.addEventListener("energix:expired", handleSessionExpired);
+    return () => window.removeEventListener("energix:expired", handleSessionExpired);
+  }, [session, handleSessionExpired]);
 
   const handleSelectDefaultBuilding = useCallback(
     (nextBid: string) => {
@@ -151,22 +158,7 @@ function Workspace({
     if (!sessionChecked) {
       return (
         <div className="min-h-screen bg-background text-foreground relative flex items-center justify-center px-4">
-          <Backdrop />
-          <div role="status" className="glass-panel rounded-2xl px-5 py-4 text-xs text-muted-foreground">
-            Verifying session…
-          </div>
-        </div>
-      );
-    }
-    if (page === "virtual-smart-meter") {
-      return (
-        <div className="min-h-screen bg-background text-foreground relative">
-          <Backdrop />
-          <main className="mx-auto max-w-[1360px] px-5 py-6 sm:px-8">
-            <Suspense fallback={<div className="glass-panel rounded-3xl p-6 text-xs text-muted-foreground">Loading Virtual Smart Meter…</div>}>
-              <VirtualSmartMeterPage />
-            </Suspense>
-          </main>
+          <Skeleton label="Verifying session"/>
         </div>
       );
     }
@@ -270,6 +262,7 @@ function Workspace({
         <Suspense fallback={<div className="glass-panel rounded-3xl p-6 text-xs text-muted-foreground">Loading workspace module…</div>}>
           {page === "overview" && (
             <OverviewPage
+              onNavigate={navigate}
               selectedBuilding={selectedBuilding}
               readings={ws.readings}
               forecast={ws.forecast}

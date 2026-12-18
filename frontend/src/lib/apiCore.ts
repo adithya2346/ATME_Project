@@ -226,6 +226,7 @@ export async function request<T>(
       throw lastErr;
     }
 
+    if (res.status === 401 && token) window.dispatchEvent(new Event("energix:expired"));
     const text = await res.text();
     let parsed: unknown = null;
     if (text) {

@@ -5,25 +5,22 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ENERGIX AI calm graphite & dark botanical design system */
 :root {
   color-scheme: dark;
-  --radius: 0.75rem;
-  --background: oklch(0.145 0.008 165); /* #080C0A graphite-botanical canvas */
-  --surface: oklch(0.205 0.02 165);    /* #101B16 elevated surface */
-  --brand: oklch(0.565 0.115 163);     /* #168B65 botanical emerald */
-  --glow: oklch(0.735 0.115 172);      /* #42BFA0 efficiency emerald */
-  --signal: oklch(0.79 0.12 75);       /* #E6AD58 warning amber */
-  --forecast: oklch(0.74 0.11 230);    /* #5BB5F0 forecast cyan-blue */
-  --foreground: oklch(0.965 0.006 110);
-  --hairline: oklch(0.965 0.006 110 / 11%);
-
-  --card: oklch(0.178 0.013 165);
-  --popover: oklch(0.165 0.012 165);
-  --muted: oklch(0.21 0.015 165);
-  --muted-foreground: oklch(0.76 0.022 165);
-  --destructive: oklch(0.68 0.18 22);
-
+  --radius: 1.125rem;
+  --background: #07110F;
+  --surface: #102723;
+  --brand: #00C9B7;
+  --glow: #00E88F;
+  --signal: #FFB52E;
+  --forecast: #00C9B7;
+  --foreground: #F4F7F5;
+  --hairline: #204039;
+  --card: #0D1C1B;
+  --popover: #102723;
+  --muted: #102723;
+  --muted-foreground: #A5B5B0;
+  --destructive: #FFB52E;
   /* Chart & spacing scale tokens */
   --chart-actual: var(--glow);
   --chart-forecast: var(--forecast);

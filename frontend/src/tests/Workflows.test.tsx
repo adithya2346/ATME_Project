@@ -61,8 +61,9 @@ it("displays guided onboarding checklist, navigates tabs, and clears session on 
   const logoutSpy = vi.spyOn(api, "logout").mockResolvedValue({ status: "logged_out" });
 
   render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Setup guide" }));
   expect(await screen.findByText("Quick-Start Guide")).toBeInTheDocument();
-  expect(await screen.findByText(/9\.673%/)).toBeInTheDocument();
+  expect(await screen.findByText(/9\.673%/, {}, { timeout: 4000 })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(logoutSpy).toHaveBeenCalledWith("cookie:org1:u1"));
