@@ -1,0 +1,37 @@
+# Version control & local environments
+.git
+.github
+.gitignore
+.venv
+venv
+model/.venv
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Secrets & environment files (never bake into image)
+.env
+.env.*
+!.env.example
+
+# Local runtime, logs, and scratch artifacts
+runtime
+*.sqlite
+*.sqlite3
+*.log
+
+# Raw/large external datasets & non-runtime directories
+data/raw
+data/external
+data/processed
+docs
+frontend
+notebooks
+tests
+scripts
+start_app.ps1
+render.yaml
+README.md

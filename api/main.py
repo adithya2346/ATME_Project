@@ -213,6 +213,21 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             detail="PostgreSQL unavailable at startup; scheduler disabled.",
         )
         logger.warning("Realtime operational storage initialization skipped/degraded at startup (scheduler off): %s", exc)
+
+    prewarm = strict_env or (os.getenv("ENERGIX_PREWARM_MODELS", "").strip().lower() in {"1", "true", "yes"})
+    if prewarm and not os.getenv("PYTEST_CURRENT_TEST"):
+        try:
+            from nilm.models import load_deployed_cnn
+            from universal.virtual_meter import get_cached_forecaster
+
+            fc_cached = get_cached_forecaster()
+            fc_cached._get_xgb_model()
+            fc_cached._get_coldstart_booster()
+            load_deployed_cnn()
+            logger.info("Pre-warmed Forecasting (XGBoost/LightGBM) and NILM (PyTorch) models at startup.")
+        except Exception as warm_exc:
+            logger.warning("Startup model pre-warm skipped: %s", warm_exc)
+
     try:
         yield
     finally:

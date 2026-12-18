@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import threading
 import time
 from typing import Any
 
@@ -538,9 +539,21 @@ def _resolve_model_name(arch: str, version: str | None = None) -> str:
     return "nilm_seq2point_cnn_v1"
 
 
+_CNN_CACHE_LOCK = threading.Lock()
+_CNN_CACHE: dict[tuple[str, int], tuple[Any, dict[str, Any]]] = {}
+
+
 def load_deployed_cnn() -> tuple[Any, dict[str, Any]]:
     """Load saved CPU-compatible NILM weights (CausalSeq2PointCNNLSTM or CausalSeq2PointCNN) and metadata."""
-    checkpoint = torch.load(CNN_WEIGHTS_PATH, map_location=torch.device("cpu"), weights_only=True)
+    weights_path = Path(CNN_WEIGHTS_PATH)
+    mtime_ns = weights_path.stat().st_mtime_ns
+    cache_key = (str(weights_path), mtime_ns)
+    with _CNN_CACHE_LOCK:
+        cached = _CNN_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+    checkpoint = torch.load(weights_path, map_location=torch.device("cpu"), weights_only=True)
     arch = str(checkpoint.get("architecture", "CausalSeq2PointCNN"))
     win_size = int(checkpoint["window_size"])
     in_ch = int(checkpoint.get("in_channels", 8 if arch == "CausalSeq2PointCNNLSTM" else 3))
@@ -569,7 +582,11 @@ def load_deployed_cnn() -> tuple[Any, dict[str, Any]]:
         def __call__(self, x: torch.Tensor) -> torch.Tensor:
             return self.net(x) * self.scale
 
-    return _ScaledInferenceModel(model, target_scale, in_ch, win_size, model_name), checkpoint
+    loaded = (_ScaledInferenceModel(model, target_scale, in_ch, win_size, model_name), checkpoint)
+    with _CNN_CACHE_LOCK:
+        _CNN_CACHE.clear()
+        _CNN_CACHE[cache_key] = loaded
+    return loaded
 
 
 if __name__ == "__main__":

@@ -29,6 +29,19 @@ VIRTUAL_METER_LOG_PATH = REPO_ROOT / "runtime" / "virtual_smart_meter_readings.j
 MAX_MEMORY_READINGS = 3600  # 1 hour at 1-second resolution
 MIN_LIVE_WINDOW_READINGS = 10  # Minimum trailing window required for sequential live step runs
 
+_FORECASTER_LOCK = threading.Lock()
+_CACHED_FORECASTER: UniversalForecaster | None = None
+
+
+def get_cached_forecaster() -> UniversalForecaster:
+    """Return a thread-safe cached UniversalForecaster instance reused across requests."""
+    global _CACHED_FORECASTER
+    if _CACHED_FORECASTER is None:
+        with _FORECASTER_LOCK:
+            if _CACHED_FORECASTER is None:
+                _CACHED_FORECASTER = UniversalForecaster()
+    return _CACHED_FORECASTER
+
 
 class VirtualMeterStore:
     """Thread-safe bounded store isolating `source='virtual_smart_meter'` telemetry."""
@@ -132,7 +145,7 @@ def run_virtual_meter_forecasting(
     hourly["energy_kwh"] = (hourly["mean_power_w"] / 1000.0).clip(lower=0.0)
     hourly["timestamp_utc"] = hourly["hour_utc"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    fc = UniversalForecaster()
+    fc = get_cached_forecaster()
     next_24_targets = [
         (hourly["hour_utc"].iloc[-1] + timedelta(hours=h + 1)).strftime("%Y-%m-%dT%H:%M:%SZ")
         for h in range(24)
