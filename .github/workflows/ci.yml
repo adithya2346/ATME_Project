@@ -123,23 +123,3 @@ jobs:
               print("ERROR: CI forbids skipped tests (PostgreSQL or otherwise)!", file=sys.stderr)
               sys.exit(1)
           PY
-
-      - name: Run Streamlit dashboard regression suite
-        run: python -m pytest -v dashboard/tests
-
-      - name: Set up Node.js and verify React frontend build
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install, audit, test, and build React TypeScript frontend
-        working-directory: frontend
-        run: |
-          npm ci
-          npm audit --omit=dev --audit-level=high
-          npm run lint
-          npm run typecheck
-          npm test
-          npm run build

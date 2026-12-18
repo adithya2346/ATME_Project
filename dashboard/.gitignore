@@ -1,7 +1,0 @@
-# Dashboard-local ignores (Member 3 scope only)
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.streamlit/secrets.toml

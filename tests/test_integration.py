@@ -349,17 +349,13 @@ def test_crlf_source_checksum_accepts_lf_checkout(
     assert resp.status_code == 200
 
 
-def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_live_uvicorn_server_endpoints() -> None:
     import socket
     import subprocess
     import sys
     import time
     import tempfile
-
-    dashboard_dir = str((Path(__file__).resolve().parents[1] / "dashboard").resolve())
-    if dashboard_dir not in sys.path:
-        sys.path.insert(0, dashboard_dir)
-    import data_access as da  # noqa: E402
+    import requests
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -376,8 +372,6 @@ def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.M
         base_url = f"http://127.0.0.1:{port}"
         for _ in range(40):
             try:
-                import requests
-
                 if requests.get(f"{base_url}/", timeout=1.0).status_code == 200:
                     break
             except Exception:
@@ -388,25 +382,23 @@ def test_dashboard_data_access_against_live_uvicorn_server(monkeypatch: pytest.M
             server_log.seek(0)
             raise RuntimeError(f"Live uvicorn test server failed to start: {server_log.read()}")
 
-        monkeypatch.setattr(da, "API_BASE_URL", base_url)
-        bld = da.get_buildings()
-        assert bld.buildings == EXPECTED_BUILDINGS
-        assert bld.data_source == "real"
+        bld = requests.get(f"{base_url}/buildings", timeout=5.0)
+        assert bld.status_code == 200
+        assert bld.json()["buildings"] == EXPECTED_BUILDINGS
 
-        met = da.get_metrics()
-        assert met.verified is True
-        assert met.data_mode == "real"
-        assert met.training_status == "completed"
-        assert met.mape == pytest.approx(9.67279481420204)
-        assert met.baseline_mape == pytest.approx(11.88684802549154)
+        met = requests.get(f"{base_url}/metrics", timeout=5.0)
+        assert met.status_code == 200
+        met_json = met.json()
+        assert met_json["mape"] == pytest.approx(9.67279481420204)
+        assert met_json["baseline_mape"] == pytest.approx(11.88684802549154)
 
-        fc = da.get_forecast("Hog_education_Casandra")
-        assert fc.data_source == "real"
-        assert len(fc.df) == 744
+        fc = requests.get(f"{base_url}/forecast", params={"building_id": "Hog_education_Casandra"}, timeout=5.0)
+        assert fc.status_code == 200
+        assert len(fc.json()) == 744
 
-        recs = da.get_recommendations("Hog_education_Casandra")
-        assert recs.data_source == "real"
-        assert len(recs.recommendations) == 2
+        recs = requests.get(f"{base_url}/recommendations", params={"building_id": "Hog_education_Casandra"}, timeout=5.0)
+        assert recs.status_code == 200
+        assert len(recs.json()) == 2
     finally:
         proc.terminate()
         try:

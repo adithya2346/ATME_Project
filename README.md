@@ -31,14 +31,13 @@ Full-stack multi-domain electricity forecasting, guided real-data onboarding, an
    uv pip install --python model/.venv/Scripts/python.exe -r requirements.txt
    .\model\.venv\Scripts\python.exe -m pytest -v
    ```
-   One-command startup for FastAPI + React UI (or pass `-Ui Streamlit`):
+   One-command startup for FastAPI:
    ```powershell
    .\start_app.ps1
    ```
-   Or start manually in two terminals (`http://127.0.0.1:8000/docs` and `http://127.0.0.1:5173`):
+   Or start manually (`http://127.0.0.1:8000/docs`):
    ```powershell
    .\model\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-   cd frontend; npm install; npm run lint; npm run test; npm run build; npm run dev -- --host 127.0.0.1 --port 5173
    ```
 
 3. **Render Backend Deployment (`render.yaml`):**
@@ -59,7 +58,7 @@ Full-stack multi-domain electricity forecasting, guided real-data onboarding, an
 ## Architecture & Key Directories
 
 ```text
-.github/workflows/ci.yml       Python 3.11 + PostgreSQL 16 + Alembic + Pytest + React Vite CI
+.github/workflows/ci.yml       Python 3.11 + PostgreSQL 16 + Alembic + Pytest CI
 render.yaml                    Render Web Service deployment blueprint (FastAPI backend)
 alembic/versions/              Schema migrations: 0001 through 0005_job_organization_id
 db/                            SQLAlchemy 2.x ORM models, session readiness, repositories, SQLite migrator
@@ -70,20 +69,11 @@ api/
   realtime_routes.py           Mode A/B/C replay & realtime endpoints
   v1_routes.py                 Multi-org auth, PostgreSQL CRUD, ingestion, forecast/personalization jobs, optimization
   nilm_routes.py               Authenticated /api/v1/appliances* & /api/v1/nilm/* endpoints
-frontend/                      Primary React + Vite + TypeScript + Tailwind SPA (`HttpOnly` cookie auth, URL routing, Recharts, zero mocks)
-dashboard/                     Preserved Member 3 Streamlit + Plotly alternate demo UI (strictly fails closed without fake sample data)
 recommend/                     Tariff assumptions, 4-rule optimization engine & validated savings helpers
 docs/                          Architecture, security, pitch/demo guides, and archived audit notes (docs/archive/)
 data/ & model/                 Preserved Member 1 Hog BDG2 datasets, contracts, and SHA-256 verified models
 tests/                         API, recommendation, real-time, PostgreSQL, Part A Universal, and Part B NILM suites
 ```
-
-### UI Surfaces & Ownership Roles
-
-| Surface | Entrypoint | Status & Intended Use |
-| :--- | :--- | :--- |
-| **Primary Web UI (React 19 + Vite SPA)** | `frontend/` (`http://127.0.0.1:5173/`, HTTPS staging `https://localhost:8443/`) | **Primary platform UI** — `HttpOnly` cookie + CSRF auth, URL routing (`/app/*`), PostgreSQL multi-org workspace, sequential AI Energy Intelligence pipeline (XGBoost -> NILM -> Recommendations), NILM, anomaly & report workflows. |
-| **Alternate Demo UI (Streamlit)** | `dashboard/app.py` (`http://127.0.0.1:8501/`) | **Alternate Member 3 hackathon/demo UI** — preserved read-only Plotly showcase over `/buildings`, `/forecast`, `/recommendations`, `/metrics` and offline CSV artifacts (`./start_app.ps1 -Ui Streamlit`). |
 
 ## Dataset, attribution and acquisition modes
 
@@ -290,17 +280,10 @@ CORS defaults strictly to local development origins (`http://localhost:8501`, `h
 
 **Illustrative tariff & emissions assumptions:** `recommend/config.py` uses `ELECTRICITY_TARIFF_INR_PER_KWH = 8.0` INR/kWh and `CO2_EMISSION_FACTOR_KG_PER_KWH = 0.71` kg CO2/kWh (India CEA grid average reference). Because the BDG2 buildings are at a US site (`Hog`, `US/Central`) with no tariff metadata, both constants are configurable illustrative Indian campus assumptions—not measured site rates. Recommendation totals span the 731-day historical window (`2016-01-01`–`2017-12-31`), with daily, monthly, and CO2 equivalents labelled explicitly in `reason`.
 
-### Dashboard offline behavior & hackathon demonstration
-
-- **Live API mode:** `dashboard/app.py` connects to `http://127.0.0.1:8000` (override with `ENERGIX_API_BASE_URL`), renders **DATA SOURCE: REAL** and **METRICS: VERIFIED** badges, plots historical vs predicted (`Dec 2–31, 2017`) and next-24-hour (`Jan 1, 2018`) hourly bars with peak-hour highlights, displays Model Performance (`9.67%` vs `11.89%`, `18.63%` error reduction), and renders per-building recommendation cards.
-- **Offline fallback:** If port `8000` is unreachable, `dashboard/data_access.py` falls back gracefully to verified local artifacts in `data/` (**DATA SOURCE: OFFLINE**) and displays a clear offline banner while hiding backend-only recommendations; only if no local dataset exists does it fall back to `dashboard/sample_data/` (**SAMPLE**).
-- **Demo preparation:** Follow [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md), [docs/PITCH_OUTLINE.md](docs/PITCH_OUTLINE.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Start with `.\start_app.ps1` (or `.\start_app.ps1 -Ui Streamlit` for the alternate Member 3 view), confirm **REAL** + **VERIFIED** badges, switch buildings in the sidebar, and state clearly that `18.63%` is forecasting error reduction and `2018-01-01` is the dataset's forecast horizon.
-
 ## Tests and troubleshooting
 
 ```powershell
 python -m pytest -q -rs
-cd frontend; npm run lint; npm run typecheck; npm test -- --run; npm run build
 ```
 
 Run both suites with `ENERGIX_DATABASE_URL` and `ENERGIX_TEST_DATABASE_URL` pointed at a disposable PostgreSQL 16 database (and `ENERGIX_DB_PATH` unset so PostgreSQL tests do not fall back to SQLite or skip). See CI checks in `.github/workflows/ci.yml`.

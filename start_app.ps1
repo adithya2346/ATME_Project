@@ -1,12 +1,7 @@
 <#
 .SYNOPSIS
-Launch the integrated ENERGIX AI 4.0 FastAPI backend (port 8000) and React Vite SPA (port 5173) or Streamlit UI (port 8501).
+Launch the ENERGIX AI 4.0 FastAPI backend (port 8000).
 #>
-param(
-    [ValidateSet("React", "Streamlit")]
-    [string]$Ui = "React"
-)
-
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -61,15 +56,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "Dependency check failed. Run: pip install -r requirements.txt"
 }
 
-$uiPort = if ($Ui -eq "React") { 5173 } else { 8501 }
-foreach ($port in @(8000, $uiPort)) {
+foreach ($port in @(8000)) {
     if (Test-PortInUse -Port $port) {
         throw "Port $port is already in use. Free port $port before starting ENERGIX AI (existing processes were not terminated)."
     }
 }
 
 $apiProc = $null
-$dashProc = $null
 try {
     Write-Host "Verifying PostgreSQL schema migrations (alembic upgrade head)..."
     $envMode = if ($env:ENERGIX_ENV) { $env:ENERGIX_ENV.Trim().ToLowerInvariant() } else { "development" }
@@ -105,40 +98,16 @@ try {
         throw "FastAPI backend did not respond on http://127.0.0.1:8000 within 20 seconds."
     }
     Write-Host "Backend ready: http://127.0.0.1:8000/docs"
-
-    if ($Ui -eq "React") {
-        $npmCmd = Get-Command npm.cmd -ErrorAction SilentlyContinue
-        if (-not $npmCmd) {
-            throw "npm.cmd not found in PATH for React UI launch. Use '-Ui Streamlit' or install Node.js."
-        }
-        Write-Host "Starting React Vite UI on http://127.0.0.1:5173 ..."
-        $dashProc = Start-Process -FilePath $npmCmd.Source -ArgumentList @("run", "dev", "--", "--host", "127.0.0.1", "--port", "5173") -WorkingDirectory (Join-Path $RepoRoot "frontend") -PassThru -NoNewWindow
-        Write-Host ""
-        Write-Host "ENERGIX AI 4.0 is running:"
-        Write-Host "  React UI  : http://127.0.0.1:5173"
-        Write-Host "  API Docs  : http://127.0.0.1:8000/docs"
-    } else {
-        Write-Host "Starting legacy Streamlit dashboard on http://127.0.0.1:8501 ..."
-        $dashArgs = $PyPrefix + @("-m", "streamlit", "run", "dashboard/app.py", "--server.port", "8501", "--server.headless", "true")
-        $dashProc = Start-Process -FilePath $PythonExe -ArgumentList $dashArgs -WorkingDirectory $RepoRoot -PassThru -NoNewWindow
-        Write-Host ""
-        Write-Host "ENERGIX AI is running:"
-        Write-Host "  Dashboard : http://127.0.0.1:8501"
-        Write-Host "  API Docs  : http://127.0.0.1:8000/docs"
-    }
-    Write-Host "Press Ctrl+C to shut down both servers cleanly."
+    Write-Host "Press Ctrl+C to shut down cleanly."
 
     while ($true) {
         if ($apiProc.HasExited) {
             throw "FastAPI backend stopped unexpectedly with code $($apiProc.ExitCode)."
         }
-        if ($dashProc.HasExited) {
-            throw "Frontend process stopped unexpectedly with code $($dashProc.ExitCode)."
-        }
         Start-Sleep -Seconds 1
     }
 } finally {
-    foreach ($proc in @($dashProc, $apiProc)) {
+    foreach ($proc in @($apiProc)) {
         if ($proc -and -not $proc.HasExited) {
             Write-Host "Stopping process PID $($proc.Id) ..."
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
