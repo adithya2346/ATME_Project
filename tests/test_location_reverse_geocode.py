@@ -266,3 +266,42 @@ def test_rate_bucket_capacity_is_bounded_and_dedup_key_is_hashed(monkeypatch: py
         assert isinstance(key, str) and len(key) == 64
         assert "37.42" not in key and "-122.08" not in key
 
+
+def test_reverse_geocode_falls_back_to_osm_nominatim_when_google_denied(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GOOGLE_GEOCODING_API_KEY", "test-key-secret")
+    seen_urls: list[str] = []
+
+    def _fake_urlopen(req: Any, timeout: float = 6.0) -> _FakeResp:
+        seen_urls.append(req.full_url)
+        if req.full_url.startswith(location_routes.GOOGLE_GEOCODE_ENDPOINT):
+            return _FakeResp({"status": "REQUEST_DENIED", "results": []})
+        if req.full_url.startswith(location_routes.NOMINATIM_REVERSE_ENDPOINT):
+            return _FakeResp(
+                {
+                    "display_name": "99 Secret Street, Bengaluru, Karnataka, India",
+                    "address": {
+                        "road": "99 Secret Street",
+                        "city_district": "Bengaluru Central",
+                        "city": "Bengaluru",
+                        "state": "Karnataka",
+                        "country": "India",
+                        "country_code": "in",
+                    },
+                }
+            )
+        raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+    monkeypatch.setattr(location_routes.urllib.request, "urlopen", _fake_urlopen)
+    headers = _auth_headers()
+    res = client.post("/api/v1/location/reverse-geocode", headers=headers, json={"latitude": 12.9716, "longitude": 77.5946})
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["status"] == "ok"
+    assert data["provider"] == "osm_nominatim"
+    assert data["city"] == "Bengaluru"
+    assert data["region"] == "Karnataka"
+    assert data["country"] == "India"
+    assert data["country_code"] == "IN"
+    assert data["place_label"] == "Bengaluru, Karnataka, IN"
+    assert "Secret Street" not in json.dumps(data)
+    assert len(seen_urls) == 2

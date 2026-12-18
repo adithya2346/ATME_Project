@@ -1,18 +1,29 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Clock,
+  Download,
   Loader2,
   Play,
   Radio,
   RefreshCw,
+  RotateCcw,
   Square,
+  Table as TableIcon,
+  User,
 } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Eyebrow, StatusBadge } from "../EnergixBrand";
 import { EmptyState, KpiCard } from "../ui/Primitives";
 import { RechartsEnergyChart } from "../RechartsEnergyChart";
+import {
+  FinalEnergySummarySection,
+  RecommendationsResultSection,
+} from "./SummaryAndRecommendationsSection";
+import { formatCurrency } from "../../lib/format";
 import { useVirtualMeter } from "../../context/VirtualMeterContext";
 import {
   AUTO_CADENCE_SECONDS,
@@ -20,6 +31,14 @@ import {
   type LivePipelineResults,
 } from "../../hooks/useLiveAiPipeline";
 import type { LiveSequentialSteps, SequentialStepStatus } from "../../types/virtualMeter";
+
+const DARK_TOOLTIP_STYLE = {
+  backgroundColor: "var(--popover)",
+  borderColor: "var(--hairline)",
+  borderRadius: "0.75rem",
+  color: "var(--foreground)",
+  fontSize: "12px",
+};
 
 type LiveBuildingCategory = "Residential" | "Commercial" | "Office" | "Industrial";
 
@@ -115,6 +134,15 @@ export function LiveSmartMeterPanel({
   results,
   buildingCategory,
   onBuildingCategoryChange,
+  tariffInrPerKwh = 8.0,
+  onTariffChange,
+  monthlyBudgetInr = 4500,
+  onBudgetChange,
+  occupants = 4,
+  areaSqft = 1400,
+  ownerName = "Facility Operator",
+  ownerEmail = "",
+  locationLabel = "Live Meter Node",
   autoCadenceEnabled,
   onAutoCadenceChange,
   effectiveWindowCount,
@@ -122,6 +150,7 @@ export function LiveSmartMeterPanel({
   windowReady,
   onRunAnalysis,
   onCancelAnalysis,
+  onResetBuffer,
 }: {
   steps: LiveSequentialSteps;
   running: boolean;
@@ -130,6 +159,15 @@ export function LiveSmartMeterPanel({
   results: LivePipelineResults;
   buildingCategory: LiveBuildingCategory;
   onBuildingCategoryChange: (cat: LiveBuildingCategory) => void;
+  tariffInrPerKwh?: number;
+  onTariffChange?: (v: number) => void;
+  monthlyBudgetInr?: number;
+  onBudgetChange?: (v: number) => void;
+  occupants?: number;
+  areaSqft?: number;
+  ownerName?: string;
+  ownerEmail?: string;
+  locationLabel?: string;
   autoCadenceEnabled: boolean;
   onAutoCadenceChange: (enabled: boolean) => void;
   effectiveWindowCount: number;
@@ -137,6 +175,7 @@ export function LiveSmartMeterPanel({
   windowReady: boolean;
   onRunAnalysis: () => void;
   onCancelAnalysis: () => void;
+  onResetBuffer?: () => void;
 }) {
   const {
     meterId,
@@ -145,11 +184,15 @@ export function LiveSmartMeterPanel({
     totalPowerW,
     voltage,
     current,
+    maxCapacityW,
     activeCount,
     connectionStatus,
     transmissionLogs,
+    ticks,
     startSimulation,
   } = useVirtualMeter();
+  const [showHourlyTable, setShowHourlyTable] = useState(false);
+  const [showNilmTable, setShowNilmTable] = useState(false);
 
   const latestTimestamp = transmissionLogs[0]?.timestamp ?? null;
   const hasReadings = appliances.some((a) => a.status === "ON") || transmissionLogs.length > 0 || effectiveWindowCount > 0;
@@ -166,15 +209,49 @@ export function LiveSmartMeterPanel({
           : "Disconnected";
 
   const forecastPoints = results.forecasting?.points;
-  const forecastChartPoints = useMemo(
-    () =>
-      (forecastPoints ?? []).map((pt) => ({
+  const forecastSeriesProp = results.forecasting?.historical_vs_forecast;
+  const forecastChartPoints = useMemo(() => {
+    if (forecastSeriesProp && forecastSeriesProp.length > 0) {
+      return forecastSeriesProp.map((pt) => ({
         t: pt.timestamp_utc,
-        actual: null,
+        actual: pt.actual_kwh,
         forecast: pt.predicted_kwh,
+      }));
+    }
+    return (forecastPoints ?? []).map((pt) => ({
+      t: pt.timestamp_utc,
+      actual: null,
+      forecast: pt.predicted_kwh,
+    }));
+  }, [forecastPoints, forecastSeriesProp]);
+
+  const liveStreamSeries = useMemo(
+    () =>
+      ticks.slice(-45).map((pt) => ({
+        t: pt.timestamp,
+        actual: Number((pt.totalPowerW / 1000).toFixed(3)),
+        forecast: null,
       })),
-    [forecastPoints],
+    [ticks],
   );
+
+  const nilmCircuits = results.nilm?.summary_by_circuit;
+  const nilmComparison = results.nilm?.comparison;
+  const nilmChartRows = useMemo(() => {
+    if (nilmCircuits && nilmCircuits.length > 0) {
+      return nilmCircuits.map((c) => ({
+        circuit: c.display_name.split("(")[0].trim(),
+        pct: Number((c.share_of_aggregate * 100).toFixed(1)),
+        kwh: c.estimated_energy_kwh,
+      }));
+    }
+    const totalSimW = (nilmComparison ?? []).reduce((s, c) => s + Math.max(0, c.ai_predicted_power_w), 0);
+    return (nilmComparison ?? []).map((c) => ({
+      circuit: c.display_name.split("(")[0].trim(),
+      pct: totalSimW > 0 ? Number(((c.ai_predicted_power_w / totalSimW) * 100).toFixed(1)) : 0,
+      kwh: c.ai_predicted_power_w,
+    }));
+  }, [nilmCircuits, nilmComparison]);
 
   const pipelineSummaryText = running
     ? `Sequential pipeline running: Forecasting ${steps.forecasting.status}, NILM ${steps.nilm.status}, Anomaly ${steps.anomaly.status}.`
@@ -202,6 +279,18 @@ export function LiveSmartMeterPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onResetBuffer && (
+              <button
+                type="button"
+                onClick={onResetBuffer}
+                disabled={running}
+                title="Clear buffered meter readings and reset session stream"
+                className="glass-pill inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs text-muted-foreground hover:text-foreground hover:border-glow/40 disabled:opacity-40"
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" /> Reset Buffer
+              </button>
+            )}
+
             {runState !== "running" && (
               <button
                 type="button"
@@ -249,6 +338,36 @@ export function LiveSmartMeterPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            {onTariffChange && (
+              <label className="flex items-center gap-1.5 text-muted-foreground">
+                <span>Tariff (₹/kWh)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  aria-label="Live meter electricity tariff INR per kWh"
+                  value={tariffInrPerKwh}
+                  onChange={(e) => onTariffChange(Math.max(0, Number(e.target.value) || 0))}
+                  disabled={running}
+                  className="w-20 rounded-lg border border-hairline bg-surface px-2 py-1 text-xs font-mono text-foreground"
+                />
+              </label>
+            )}
+            {onBudgetChange && (
+              <label className="flex items-center gap-1.5 text-muted-foreground">
+                <span>Budget (₹)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="100"
+                  aria-label="Live meter monthly budget INR"
+                  value={monthlyBudgetInr}
+                  onChange={(e) => onBudgetChange(Math.max(0, Number(e.target.value) || 0))}
+                  disabled={running}
+                  className="w-24 rounded-lg border border-hairline bg-surface px-2 py-1 text-xs font-mono text-foreground"
+                />
+              </label>
+            )}
             <label className="flex items-center gap-2 text-muted-foreground">
               <span>Domain</span>
               <select
@@ -298,6 +417,23 @@ export function LiveSmartMeterPanel({
           <KpiCard label="Line Voltage" value={voltage.toFixed(1)} unit="V" />
           <KpiCard label="Active Appliances" value={`${activeCount} / ${appliances.length}`} />
         </div>
+
+        {/* Live Real-Time Stream Chart (updates every second as ticks arrive) */}
+        {liveStreamSeries.length >= 2 && (
+          <div className="rounded-2xl border border-hairline bg-background/40 p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-foreground">Live Telemetry Stream (kW, Real-Time 1s Buffer)</span>
+              <span className="font-mono text-[11px] text-glow">{ticks.length} ticks buffered in session</span>
+            </div>
+            <RechartsEnergyChart
+              data={liveStreamSeries}
+              unit="kW"
+              height={180}
+              title="Live Smart Meter Real-Time Load Stream"
+              downloadFilename="live-smart-meter-stream.csv"
+            />
+          </div>
+        )}
 
         {/* Live Incoming Appliance Data Table */}
         {hasReadings && appliances.length > 0 ? (
@@ -431,26 +567,70 @@ export function LiveSmartMeterPanel({
         )}
       </section>
 
-      {/* Progressive Step Results (each card renders as soon as its step finishes) */}
-      {(results.forecasting || results.nilm || results.anomaly_detection) && (
+      {/* Progressive Step Results arranged in Sections 1-5 order (Recommendations & Summary first, Graphs below) */}
+      {(results.recommendation_result || results.summary || results.forecasting || results.nilm || results.anomaly_detection) && (
         <section className="space-y-5">
+          {results.recommendation_result && <RecommendationsResultSection rec={results.recommendation_result} />}
+
+          {results.summary && <FinalEnergySummarySection summary={results.summary} />}
+
+          {(results.forecasting || results.nilm || results.anomaly_detection) && (
+            <section aria-label="Live Meter Profile" className="glass-panel rounded-3xl p-6 space-y-4">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <User className="size-4 text-glow" aria-hidden="true" />
+                <h2>Section 3: Submitted Facility &amp; Live Meter Profile</h2>
+              </div>
+              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                <div className="rounded-2xl border border-hairline bg-card/50 p-3">
+                  <dt className="text-muted-foreground">Operator / Meter</dt>
+                  <dd className="mt-1 font-semibold text-foreground">{ownerName}</dd>
+                  <dd className="text-muted-foreground">{ownerEmail || meterId}</dd>
+                </div>
+                <div className="rounded-2xl border border-hairline bg-card/50 p-3">
+                  <dt className="text-muted-foreground">Domain &amp; Capacity</dt>
+                  <dd className="mt-1 font-semibold text-foreground">
+                    Live Smart Meter → {buildingCategory}
+                  </dd>
+                  <dd className="text-muted-foreground">
+                    {occupants} occupants · {areaSqft.toLocaleString("en-IN")} sq ft · Cap {maxCapacityW} W
+                  </dd>
+                </div>
+                <div className="rounded-2xl border border-hairline bg-card/50 p-3">
+                  <dt className="text-muted-foreground">Location &amp; Tariff</dt>
+                  <dd className="mt-1 font-semibold text-foreground">{locationLabel}</dd>
+                  <dd className="font-mono tabular-nums text-muted-foreground">
+                    ₹{tariffInrPerKwh.toFixed(2)}/kWh · Budget ₹{monthlyBudgetInr.toLocaleString("en-IN")}
+                  </dd>
+                </div>
+                <div className="rounded-2xl border border-hairline bg-card/50 p-3">
+                  <dt className="text-muted-foreground">Live Telemetry Window</dt>
+                  <dd className="mt-1 font-semibold text-foreground">{results.readings_count ?? effectiveWindowCount} readings analyzed</dd>
+                  <dd className="font-mono text-muted-foreground">
+                    {steps.forecasting.windowStartUtc ? formatUtcTimestamp(steps.forecasting.windowStartUtc) : "—"} →{" "}
+                    {steps.forecasting.windowEndUtc ? formatUtcTimestamp(steps.forecasting.windowEndUtc) : "—"}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )}
+
           {results.forecasting && (
-            <div className="glass-panel rounded-3xl p-6 space-y-4">
+            <div className="glass-panel rounded-3xl p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                    01 · Energy Forecasting Result
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Section 4: XGBoost Energy Consumption Forecast
                   </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Model: <span className="font-mono text-foreground">{results.forecasting.model_name}</span> · Observed hours:{" "}
-                    <span className="font-mono text-foreground">{results.forecasting.history_hours_observed}h</span>
+                  <p className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
+                    01 · Energy Forecasting Result · Model: <span className="text-foreground">{results.forecasting.model_name}</span> · Observed hours:{" "}
+                    <span className="text-foreground">{results.forecasting.history_hours_observed}h</span>
                     {steps.forecasting.lastUpdatedUtc ? ` · Updated ${formatUtcTimestamp(steps.forecasting.lastUpdatedUtc)}` : ""}
                   </p>
                 </div>
                 <StatusBadge tone="forecast" label={`Trend: ${results.forecasting.trend.toUpperCase()}`} />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <KpiCard label="Current Load" value={results.forecasting.current_power_kw.toFixed(3)} unit="kW" />
                 <KpiCard
                   label="Predicted Next Hour"
@@ -464,96 +644,233 @@ export function LiveSmartMeterPanel({
                   unit="kWh"
                   tone="glow"
                 />
+                <KpiCard
+                  label="Expected Monthly Bill"
+                  value={formatCurrency(
+                    results.forecasting.expected_monthly_bill_inr ?? results.forecasting.predicted_24h_total_kwh * 30 * tariffInrPerKwh,
+                    "INR",
+                    0,
+                  )}
+                />
               </div>
 
               {forecastChartPoints.length > 0 && (
                 <RechartsEnergyChart
                   data={forecastChartPoints}
                   unit="kWh"
-                  height={240}
-                  title="Live Stream 24-Hour Predicted Consumption Curve"
+                  height={250}
+                  title="Live Stream Observed vs 24-Hour Predicted Consumption"
                   downloadFilename="live-smart-meter-24h-forecast.csv"
                 />
+              )}
+
+              {(results.forecasting.hourly_forecast ?? results.forecasting.points).length > 0 && (
+                <div className="rounded-xl border border-hairline bg-surface/40 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <BarChart3 className="size-3.5 text-glow" aria-hidden="true" /> Next 24-Hour Hourly Forecast (kWh, UTC)
+                    </h3>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        aria-expanded={showHourlyTable}
+                        onClick={() => setShowHourlyTable((v) => !v)}
+                        className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-hairline bg-background px-2 py-1 text-[11px]"
+                      >
+                        <TableIcon className="size-3" aria-hidden="true" />
+                        {showHourlyTable ? "Hide" : "Table"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rows = (results.forecasting?.hourly_forecast ?? results.forecasting?.points ?? []).map(
+                            (p) => `${p.timestamp_utc},${p.predicted_kwh},${p.method}`,
+                          );
+                          const blob = new Blob([["timestamp_utc,predicted_kwh,method", ...rows].join("\n")], {
+                            type: "text/csv;charset=utf-8;",
+                          });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = "live-next-24h-hourly.csv";
+                          a.click();
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        }}
+                        className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-hairline bg-background px-2 py-1 text-[11px]"
+                      >
+                        <Download className="size-3" aria-hidden="true" /> CSV
+                      </button>
+                    </div>
+                  </div>
+                  <div role="img" aria-label="Next 24-hour live predicted energy bar chart" style={{ width: "100%", height: 220 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={(results.forecasting.hourly_forecast ?? results.forecasting.points).map((p) => ({
+                          hour: p.timestamp_utc.slice(11, 16),
+                          kwh: p.predicted_kwh,
+                        }))}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                        <XAxis dataKey="hour" tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} />
+                        <YAxis tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} unit=" kWh" width={60} />
+                        <Tooltip contentStyle={DARK_TOOLTIP_STYLE} formatter={(v) => [`${Number(v).toFixed(2)} kWh`, "Predicted"]} />
+                        <Bar dataKey="kwh" name="Predicted kWh" fill="var(--chart-actual)" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  {showHourlyTable && (
+                    <div className="max-h-44 overflow-auto rounded-lg border border-hairline bg-background p-2">
+                      <table className="w-full text-left font-mono text-[11px]">
+                        <thead>
+                          <tr className="border-b border-hairline text-muted-foreground">
+                            <th scope="col" className="py-1 pr-3">Timestamp (UTC)</th>
+                            <th scope="col" className="py-1">Predicted (kWh)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(results.forecasting.hourly_forecast ?? results.forecasting.points).map((p) => (
+                            <tr key={p.timestamp_utc} className="border-b border-hairline/40">
+                              <td className="py-1 pr-3">{p.timestamp_utc}</td>
+                              <td className="py-1 tabular-nums">{p.predicted_kwh.toFixed(3)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            {results.nilm && (
-              <div className="glass-panel rounded-3xl p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                      02 · NILM Appliance Disaggregation
-                    </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {results.nilm.model_name} ({results.nilm.model_version}) · Aggregate-only input
-                    </p>
-                  </div>
-                  <StatusBadge tone="signal" label="Estimated (non-measured)" />
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 text-xs">
-                  <KpiCard label="Aggregate" value={results.nilm.aggregate_energy_kwh.toFixed(3)} unit="kWh" />
-                  <KpiCard label="Est. Circuits" value={results.nilm.disaggregated_energy_kwh.toFixed(3)} unit="kWh" tone="glow" />
-                  <KpiCard label="Residual" value={results.nilm.unallocated_residual_kwh.toFixed(3)} unit="kWh" />
-                </div>
-
-                <div className="space-y-2">
-                  {results.nilm.comparison.map((c) => (
-                    <div key={c.circuit_code} className="rounded-2xl border border-hairline bg-background/50 px-3.5 py-2.5 text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-                        <span className="text-foreground">{c.display_name}</span>
-                        <span className="font-mono text-[11px] text-glow">
-                          AI Est: {c.ai_predicted_state} · {c.ai_predicted_power_w} W
-                        </span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap justify-between gap-2 font-mono text-[11px] text-muted-foreground">
-                        <span>Simulator Ref ({c.simulator_actual_state}): {c.simulator_actual_power_w} W</span>
-                        <span>is_measured: {String(c.is_measured)}</span>
-                      </div>
+          {(results.nilm || results.anomaly_detection) && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              {results.nilm && (
+                <div className="glass-panel rounded-3xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-foreground">
+                        Section 5: NILM Appliance-Level Circuit Disaggregation
+                      </h2>
+                      <p className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
+                        02 · NILM Appliance Disaggregation · {results.nilm.model_name} ({results.nilm.model_version})
+                      </p>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {results.anomaly_detection && (
-              <div className="glass-panel rounded-3xl p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                      03 · Anomaly Detection Result
-                    </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Timestamp: <span className="font-mono text-foreground">{formatUtcTimestamp(results.anomaly_detection.timestamp)}</span>
-                    </p>
+                    <StatusBadge tone="signal" label="Estimated (non-measured)" />
                   </div>
-                  <StatusBadge
-                    tone={results.anomaly_detection.anomaly_detected ? "danger" : "glow"}
-                    label={results.anomaly_detection.anomaly_detected ? "Anomaly Detected" : "Normal"}
-                  />
-                </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <KpiCard
-                    label="Anomaly Score"
-                    value={results.anomaly_detection.anomaly_score.toFixed(4)}
-                    tone={results.anomaly_detection.anomaly_detected ? "signal" : "glow"}
-                  />
-                  <KpiCard
-                    label="Model Alerts"
-                    value={`${results.anomaly_detection.alerts_count}`}
-                    unit="events"
-                  />
-                </div>
+                  <div className="grid grid-cols-3 gap-3 text-xs">
+                    <KpiCard label="Aggregate" value={results.nilm.aggregate_energy_kwh.toFixed(3)} unit="kWh" />
+                    <KpiCard label="Est. Circuits" value={results.nilm.disaggregated_energy_kwh.toFixed(3)} unit="kWh" tone="glow" />
+                    <KpiCard label="Residual" value={results.nilm.unallocated_residual_kwh.toFixed(3)} unit="kWh" />
+                  </div>
 
-                <p className="rounded-2xl border border-hairline bg-background/50 p-3.5 text-xs leading-relaxed text-muted-foreground">
-                  {results.anomaly_detection.possible_cause}
-                </p>
-              </div>
-            )}
-          </div>
+                  {nilmChartRows.length > 0 && (
+                    <div className="rounded-xl border border-hairline bg-surface/40 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">Estimated Circuit Share (%)</span>
+                        <button
+                          type="button"
+                          aria-expanded={showNilmTable}
+                          onClick={() => setShowNilmTable((v) => !v)}
+                          className="min-h-[28px] inline-flex items-center gap-1 rounded-lg border border-hairline bg-background px-2 py-0.5 text-[11px]"
+                        >
+                          <TableIcon className="size-3" aria-hidden="true" />
+                          {showNilmTable ? "Hide Table" : "View Table"}
+                        </button>
+                      </div>
+                      <div role="img" aria-label="Live NILM estimated circuit share bar chart" style={{ width: "100%", height: 180 }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={nilmChartRows}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                            <XAxis dataKey="circuit" tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} />
+                            <YAxis tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} unit="%" />
+                            <Tooltip contentStyle={DARK_TOOLTIP_STYLE} formatter={(v) => [`${Number(v).toFixed(1)}%`, "Estimated Share"]} />
+                            <Bar dataKey="pct" name="Share (%)" fill="var(--chart-actual)" radius={[5, 5, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                      {showNilmTable && (
+                        <div className="overflow-x-auto rounded-lg border border-hairline bg-background p-2">
+                          <table className="w-full text-left font-mono text-[11px]">
+                            <thead>
+                              <tr className="border-b border-hairline text-muted-foreground">
+                                <th scope="col" className="py-1 pr-3">Circuit</th>
+                                <th scope="col" className="py-1 pr-3">AI Est. (W)</th>
+                                <th scope="col" className="py-1">Simulator Ref (W)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {results.nilm.comparison.map((c) => (
+                                <tr key={c.circuit_code} className="border-b border-hairline/40">
+                                  <td className="py-1 pr-3">{c.display_name}</td>
+                                  <td className="py-1 pr-3 tabular-nums">{c.ai_predicted_power_w}</td>
+                                  <td className="py-1 tabular-nums">{c.simulator_actual_power_w}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    {results.nilm.comparison.map((c) => (
+                      <div key={c.circuit_code} className="rounded-2xl border border-hairline bg-background/50 px-3.5 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                          <span className="text-foreground">{c.display_name}</span>
+                          <span className="font-mono text-[11px] text-glow">
+                            AI Est: {c.ai_predicted_state} · {c.ai_predicted_power_w} W
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap justify-between gap-2 font-mono text-[11px] text-muted-foreground">
+                          <span>Simulator Ref ({c.simulator_actual_state}): {c.simulator_actual_power_w} W</span>
+                          <span>is_measured: {String(c.is_measured)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {results.anomaly_detection && (
+                <div className="glass-panel rounded-3xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                        03 · Anomaly Detection Result
+                      </h2>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Timestamp: <span className="font-mono text-foreground">{formatUtcTimestamp(results.anomaly_detection.timestamp)}</span>
+                      </p>
+                    </div>
+                    <StatusBadge
+                      tone={results.anomaly_detection.anomaly_detected ? "danger" : "glow"}
+                      label={results.anomaly_detection.anomaly_detected ? "Anomaly Detected" : "Normal"}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <KpiCard
+                      label="Anomaly Score"
+                      value={results.anomaly_detection.anomaly_score.toFixed(4)}
+                      tone={results.anomaly_detection.anomaly_detected ? "signal" : "glow"}
+                    />
+                    <KpiCard
+                      label="Model Alerts"
+                      value={`${results.anomaly_detection.alerts_count}`}
+                      unit="events"
+                    />
+                  </div>
+
+                  <p className="rounded-2xl border border-hairline bg-background/50 p-3.5 text-xs leading-relaxed text-muted-foreground">
+                    {results.anomaly_detection.possible_cause}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
     </div>

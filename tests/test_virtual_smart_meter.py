@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
+from api import virtual_meter_routes
 from api.main import app
+from universal.virtual_meter import VirtualMeterStore
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_virtual_meter_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = VirtualMeterStore(log_path=tmp_path / "vm.jsonl")
+    monkeypatch.setattr(virtual_meter_routes, "get_virtual_meter_store", lambda: store)
 
 
 def _sample_reading(ts: str, total_w: float, max_cap: float = 4000.0, ac_on: bool = True) -> dict:
@@ -150,3 +160,36 @@ def test_virtual_meter_sequential_step_endpoints_and_min_window() -> None:
 
     bad_step = client.post("/api/v1/virtual-meter/analyze/unknown", json={"building_category": "Residential"})
     assert bad_step.status_code == 422
+
+
+def test_virtual_meter_fresh_client_readings_override_stale_future_store() -> None:
+    """Client-supplied >=10 live readings must not be frozen by older/future stale store rows."""
+    client.delete("/api/v1/virtual-meter/readings")
+    stale_future = datetime(2026, 12, 18, 11, 0, 0, tzinfo=timezone.utc)
+    for i in range(12):
+        ts = (stale_future + timedelta(seconds=i * 2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        client.post("/api/v1/virtual-meter/readings", json=_sample_reading(ts, 420.0, ac_on=False))
+
+    live_now = datetime(2026, 12, 18, 3, 30, 0, tzinfo=timezone.utc)
+    fresh_batch = [
+        _sample_reading((live_now + timedelta(seconds=i * 2)).strftime("%Y-%m-%dT%H:%M:%SZ"), 3450.0, ac_on=True)
+        for i in range(11)
+    ]
+    step1 = client.post(
+        "/api/v1/virtual-meter/analyze/forecasting",
+        json={"building_category": "Residential", "tariff_inr_per_kwh": 9.0, "readings": fresh_batch},
+    )
+    assert step1.status_code == 200
+    r1 = step1.json()["result"]
+    assert r1["current_power_kw"] == 3.45
+    assert r1["expected_24h_bill_inr"] == round(r1["predicted_24h_total_kwh"] * 9.0, 2)
+    assert len(r1["hourly_forecast"]) == 24
+
+    step3 = client.post(
+        "/api/v1/virtual-meter/analyze/anomaly",
+        json={"building_category": "Residential", "tariff_inr_per_kwh": 9.0, "monthly_budget_inr": 2000.0, "readings": fresh_batch},
+    )
+    assert step3.status_code == 200
+    r3 = step3.json()["result"]
+    assert r3["recommendation_result"]["highest_consuming_segment"].startswith("Air Conditioner")
+    assert r3["summary"]["estimated_monthly_bill_inr"] == r1["expected_monthly_bill_inr"]

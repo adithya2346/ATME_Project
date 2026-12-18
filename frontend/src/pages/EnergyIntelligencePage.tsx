@@ -39,7 +39,17 @@ const EMPTY_APPLIANCES: NonNullable<ReturnType<typeof useOptionalVirtualMeter>>[
 /**
  * Isolated 1-Hz meter subscriber so live simulator ticks never re-render the CSV pipeline.
  */
-function LiveModeContainer({ active }: { active: boolean }) {
+function LiveModeContainer({
+  active,
+  defaultFullName,
+  defaultEmail,
+  placeLabel,
+}: {
+  active: boolean;
+  defaultFullName: string;
+  defaultEmail: string;
+  placeLabel: string | null;
+}) {
   const virtualMeter = useOptionalVirtualMeter();
   const livePipeline = useLiveAiPipeline({
     active,
@@ -71,6 +81,15 @@ function LiveModeContainer({ active }: { active: boolean }) {
           results={livePipeline.results}
           buildingCategory={livePipeline.buildingCategory}
           onBuildingCategoryChange={livePipeline.setBuildingCategory}
+          tariffInrPerKwh={livePipeline.tariffInrPerKwh}
+          onTariffChange={livePipeline.setTariffInrPerKwh}
+          monthlyBudgetInr={livePipeline.monthlyBudgetInr}
+          onBudgetChange={livePipeline.setMonthlyBudgetInr}
+          occupants={livePipeline.occupants}
+          areaSqft={livePipeline.areaSqft}
+          ownerName={defaultFullName || "Facility Operator"}
+          ownerEmail={defaultEmail}
+          locationLabel={placeLabel || "Live Meter Node"}
           autoCadenceEnabled={livePipeline.autoCadenceEnabled}
           onAutoCadenceChange={livePipeline.setAutoCadenceEnabled}
           effectiveWindowCount={livePipeline.effectiveWindowCount}
@@ -78,6 +97,7 @@ function LiveModeContainer({ active }: { active: boolean }) {
           windowReady={livePipeline.windowReady}
           onRunAnalysis={() => void livePipeline.runPipeline()}
           onCancelAnalysis={livePipeline.cancelPipeline}
+          onResetBuffer={virtualMeter?.resetSimulation}
         />
       </Suspense>
     </div>
@@ -338,7 +358,14 @@ export default function EnergyIntelligencePage({
         </div>
       </div>
 
-      {hasOpenedLive && <LiveModeContainer active={dataSource === "live_smart_meter"} />}
+      {hasOpenedLive && (
+        <LiveModeContainer
+          active={dataSource === "live_smart_meter"}
+          defaultFullName={defaultFullName}
+          defaultEmail={defaultEmail}
+          placeLabel={location.placeLabel}
+        />
+      )}
 
       {dataSource === "csv" && (
         <>

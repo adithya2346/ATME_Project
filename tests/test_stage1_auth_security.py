@@ -208,3 +208,34 @@ def test_stage1_secure_cookie_flag_for_production_and_https(monkeypatch: pytest.
         )
         assert _should_use_secure_cookie(req_https) is True
         assert _should_use_secure_cookie(req) is False
+
+        # LAN / Tailscale HTTP hosts in local development must omit Secure so browsers store cookies over http://<LAN-IP>:5173
+        for lan_host in ("172.16.167.51", "192.168.1.42", "100.81.111.40", "172.23.144.1"):
+            req_lan_http = StarletteRequest(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": "/api/v1/auth/login",
+                    "headers": [(b"host", f"{lan_host}:5173".encode("ascii"))],
+                    "scheme": "http",
+                    "server": (lan_host, 5173),
+                }
+            )
+            assert _should_use_secure_cookie(req_lan_http) is False
+
+        # Non-local / public hosts must still enforce Secure=True even in dev HTTP
+        req_public = StarletteRequest(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/v1/auth/login",
+                "headers": [(b"host", b"app.energix.ai")],
+                "scheme": "http",
+                "server": ("app.energix.ai", 80),
+            }
+        )
+        assert _should_use_secure_cookie(req_public) is True
+
+        # Staging must always enforce Secure=True even for LAN IPs
+        monkeypatch.setenv("ENERGIX_ENV", "staging")
+        assert _should_use_secure_cookie(req_lan_http) is True

@@ -11,14 +11,21 @@ import type {
   VirtualMeterReadingPayload,
 } from "../types/virtualMeter";
 
+import type {
+  EnergyRecommendationResult,
+  EnergySummaryResult,
+} from "../types/energyAnalysis";
+
 export const MIN_LIVE_WINDOW_READINGS = 10;
-export const AUTO_CADENCE_SECONDS = 60;
+export const AUTO_CADENCE_SECONDS = 15;
 export const STEP_TIMEOUT_MS = 25000;
 
 export interface LivePipelineResults {
   forecasting: VirtualMeterAiAnalysis["forecasting"] | null;
   nilm: VirtualMeterAiAnalysis["nilm"] | null;
   anomaly_detection: VirtualMeterAiAnalysis["anomaly_detection"] | null;
+  recommendation_result: EnergyRecommendationResult | null;
+  summary: EnergySummaryResult | null;
   analyzed_at_utc: string | null;
   readings_count: number | null;
 }
@@ -57,8 +64,140 @@ function createEmptyResults(): LivePipelineResults {
     forecasting: null,
     nilm: null,
     anomaly_detection: null,
+    recommendation_result: null,
+    summary: null,
     analyzed_at_utc: null,
     readings_count: null,
+  };
+}
+
+function buildFallbackRecommendationAndSummary(
+  fc: VirtualMeterAiAnalysis["forecasting"],
+  nilm: VirtualMeterAiAnalysis["nilm"],
+  anom: VirtualMeterAiAnalysis["anomaly_detection"],
+  appliances: ApplianceState[],
+  readingsCount: number,
+  tariffInrPerKwh: number,
+  monthlyBudgetInr: number,
+  occupants: number,
+  areaSqft: number,
+): { recommendation_result: EnergyRecommendationResult; summary: EnergySummaryResult } {
+  const exp24h = fc.next_24h_total_kwh ?? fc.predicted_24h_total_kwh;
+  const expMonthlyKwh = fc.expected_monthly_kwh ?? Number((exp24h * 30).toFixed(2));
+  const expMonthlyBill = fc.expected_monthly_bill_inr ?? Number((expMonthlyKwh * tariffInrPerKwh).toFixed(2));
+  const overBudget = monthlyBudgetInr > 0 && expMonthlyBill > monthlyBudgetInr;
+  const budgetStatus = overBudget ? "over_budget" : monthlyBudgetInr > 0 ? "within_budget" : "no_budget_set";
+  const budgetVariance = monthlyBudgetInr > 0 ? Number((expMonthlyBill - monthlyBudgetInr).toFixed(2)) : 0;
+
+  const activeSorted = appliances
+    .filter((a) => a.status === "ON" && a.currentPowerW > 0)
+    .sort((a, b) => b.currentPowerW - a.currentPowerW);
+  const topApp = activeSorted[0];
+  const liveTotalW = Math.max(
+    fc.current_power_kw * 1000,
+    activeSorted.reduce((acc, a) => acc + a.currentPowerW, 0),
+    1,
+  );
+  const topComp = [...nilm.comparison].sort((a, b) => b.simulator_actual_power_w - a.simulator_actual_power_w)[0];
+  const highestSegment = topApp
+    ? `${topApp.name} (${Math.round(topApp.currentPowerW)} W · ${((topApp.currentPowerW / liveTotalW) * 100).toFixed(1)}%)`
+    : topComp && topComp.simulator_actual_power_w > 0
+      ? `${topComp.display_name} (${Math.round(topComp.simulator_actual_power_w)} W ref)`
+      : `Peak forecasted rate ${fc.predicted_next_hour_kwh.toFixed(2)} kWh/h`;
+
+  const recommendations: EnergyRecommendationResult["recommendations"] = [];
+  const warnings: EnergyRecommendationResult["high_consumption_warnings"] = [];
+
+  for (const app of activeSorted) {
+    const sharePct = (app.currentPowerW / liveTotalW) * 100;
+    if (sharePct >= 25) {
+      warnings.push({
+        appliance_type_code: app.appliance_id,
+        display_name: app.name,
+        share_pct: Number(sharePct.toFixed(1)),
+        estimated_energy_kwh: Number((app.currentPowerW / 1000).toFixed(4)),
+        peak_power_w: Math.round(app.currentPowerW),
+        severity: sharePct >= 35 ? "High" : "Medium",
+        message: `${app.name} draws ${Math.round(app.currentPowerW)} W (${sharePct.toFixed(1)}% of active live load).`,
+      });
+    }
+    if (app.currentPowerW >= 300) {
+      const savKwh = Number(Math.min((app.currentPowerW / 1000) * 30, expMonthlyKwh * 0.25).toFixed(2));
+      const savInr = Number((savKwh * tariffInrPerKwh).toFixed(2));
+      const redPct = expMonthlyKwh > 0 ? Number(((savKwh / expMonthlyKwh) * 100).toFixed(2)) : 0;
+      recommendations.push({
+        title: `Optimize ${app.name} Duty Cycle`,
+        source: "live_smart_meter_telemetry",
+        priority: overBudget || sharePct >= 35 ? "High" : "Medium",
+        reason: `${app.name} draws ${Math.round(app.currentPowerW)} W (${sharePct.toFixed(1)}% of current load). Trimming 1h/day reduces monthly projection.`,
+        suggested_change: `Reduce ${app.name} daily runtime by 1 hour or avoid concurrent heavy loads.`,
+        recommended_schedule: "Stagger high-wattage operation outside evening peak hours.",
+        estimated_monthly_saving_kwh: savKwh,
+        estimated_monthly_saving_inr: savInr,
+        consumption_reduction_pct: redPct,
+      });
+    }
+  }
+
+  if (anom.anomaly_detected) {
+    recommendations.push({
+      title: "Investigate Live Load Spike Anomaly",
+      source: "anomaly_detection_model",
+      priority: "High",
+      reason: anom.possible_cause,
+      suggested_change: "Check active high-draw appliances against expected rated wattage.",
+      recommended_schedule: "Immediate check while spike remains active.",
+      estimated_monthly_saving_kwh: 0,
+      estimated_monthly_saving_inr: 0,
+      consumption_reduction_pct: 0,
+    });
+  }
+
+  const totalSavKwh = Number(
+    Math.min(
+      recommendations.reduce((s, r) => s + r.estimated_monthly_saving_kwh, 0),
+      expMonthlyKwh * 0.6,
+    ).toFixed(2),
+  );
+  const totalSavInr = Number((totalSavKwh * tariffInrPerKwh).toFixed(2));
+  const totalRedPct = expMonthlyKwh > 0 ? Number(((totalSavKwh / expMonthlyKwh) * 100).toFixed(2)) : 0;
+
+  return {
+    recommendation_result: {
+      recommendations,
+      high_consumption_warnings: warnings,
+      potential_monthly_saving_kwh: totalSavKwh,
+      potential_monthly_saving_inr: totalSavInr,
+      potential_reduction_pct: totalRedPct,
+      budget_status: budgetStatus,
+      budget_variance_inr: budgetVariance,
+      per_occupant_daily_kwh: Number((exp24h / Math.max(1, occupants)).toFixed(2)),
+      per_sqft_monthly_kwh: Number((expMonthlyKwh / Math.max(1, areaSqft)).toFixed(3)),
+      highest_consuming_segment: highestSegment,
+      disclaimer:
+        "Savings figures are hypothetical estimates derived from live Virtual Smart Meter readings, forecasting output, and your flat tariff — not measured utility guarantees.",
+    },
+    summary: {
+      total_historical_kwh: nilm.aggregate_energy_kwh,
+      analysis_span_days: 0.01,
+      next_24h_forecast_kwh: exp24h,
+      next_7d_forecast_kwh: fc.next_7d_total_kwh ?? null,
+      highest_consuming_segment: highestSegment,
+      estimated_monthly_bill_inr: expMonthlyBill,
+      monthly_budget_inr: monthlyBudgetInr,
+      budget_status: budgetStatus,
+      budget_variance_inr: budgetVariance,
+      potential_monthly_saving_kwh: totalSavKwh,
+      potential_monthly_saving_inr: totalSavInr,
+      potential_reduction_pct: totalRedPct,
+      efficiency_insights: [
+        `Live aggregate draw is ${fc.current_power_kw.toFixed(2)} kW across ${readingsCount} buffered readings.`,
+        `Forecasted daily load is ${exp24h.toFixed(2)} kWh (${(exp24h / Math.max(1, occupants)).toFixed(2)} kWh/occupant/day); trend is ${fc.trend}.`,
+        overBudget
+          ? `Estimated monthly bill (₹${expMonthlyBill.toLocaleString("en-IN")}) exceeds your ₹${monthlyBudgetInr.toLocaleString("en-IN")} budget.`
+          : `Estimated monthly bill at ₹${tariffInrPerKwh.toFixed(2)}/kWh is ₹${expMonthlyBill.toLocaleString("en-IN")}.`,
+      ],
+    },
   };
 }
 
@@ -102,6 +241,10 @@ export function useLiveAiPipeline({
   onCompleteAnalysis?: (analysis: VirtualMeterAiAnalysis) => void;
 }) {
   const [buildingCategory, setBuildingCategory] = useState<"Residential" | "Commercial" | "Office" | "Industrial">("Residential");
+  const [tariffInrPerKwh, setTariffInrPerKwh] = useState<number>(8.0);
+  const [monthlyBudgetInr, setMonthlyBudgetInr] = useState<number>(4500);
+  const [occupants, setOccupants] = useState<number>(4);
+  const [areaSqft, setAreaSqft] = useState<number>(1400);
   const [autoCadenceEnabled, setAutoCadenceEnabled] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +269,10 @@ export function useLiveAiPipeline({
     appliances,
     meterId,
     buildingCategory,
+    tariffInrPerKwh,
+    monthlyBudgetInr,
+    occupants,
+    areaSqft,
     serverStoredReadings,
     minWindowReadings,
   });
@@ -143,6 +290,10 @@ export function useLiveAiPipeline({
       appliances,
       meterId,
       buildingCategory,
+      tariffInrPerKwh,
+      monthlyBudgetInr,
+      occupants,
+      areaSqft,
       serverStoredReadings,
       minWindowReadings,
     };
@@ -154,6 +305,10 @@ export function useLiveAiPipeline({
     appliances,
     meterId,
     buildingCategory,
+    tariffInrPerKwh,
+    monthlyBudgetInr,
+    occupants,
+    areaSqft,
     serverStoredReadings,
     minWindowReadings,
   ]);
@@ -191,7 +346,15 @@ export function useLiveAiPipeline({
     if (!active) return;
     const ac = new AbortController();
     void refreshHealth(ac.signal);
-    return () => ac.abort();
+    const id = window.setInterval(() => {
+      if (!ac.signal.aborted) {
+        void refreshHealth(ac.signal);
+      }
+    }, 2000);
+    return () => {
+      window.clearInterval(id);
+      ac.abort();
+    };
   }, [active, refreshHealth]);
 
   const effectiveWindowCount = Math.max(ticks.length, serverStoredReadings);
@@ -264,6 +427,10 @@ export function useLiveAiPipeline({
         body: JSON.stringify({
           ...(payloadReadings ? { readings: payloadReadings } : {}),
           building_category: streamSnapshotRef.current.buildingCategory,
+          tariff_inr_per_kwh: streamSnapshotRef.current.tariffInrPerKwh,
+          monthly_budget_inr: streamSnapshotRef.current.monthlyBudgetInr,
+          occupants: streamSnapshotRef.current.occupants,
+          area_sqft: streamSnapshotRef.current.areaSqft,
         }),
       });
       if (!res.ok) {
@@ -338,9 +505,9 @@ export function useLiveAiPipeline({
         readings_count: s1.readings_count,
       }));
 
-      // Step 2: NILM Appliance Disaggregation
+      // Step 2: NILM Appliance Disaggregation (pass same fresh readingsBatch snapshot!)
       activeStep = "nilm";
-      const s2 = await executeStep("nilm", base);
+      const s2 = await executeStep("nilm", base, readingsBatch);
       if (!mountedRef.current || runIdRef.current !== runId) return;
 
       setSteps((prev) => ({
@@ -361,10 +528,25 @@ export function useLiveAiPipeline({
         readings_count: s2.readings_count,
       }));
 
-      // Step 3: Anomaly Detection
+      // Step 3: Anomaly Detection + Live Recommendations & Final Summary
       activeStep = "anomaly";
-      const s3 = await executeStep("anomaly", base);
+      const s3 = await executeStep("anomaly", base, readingsBatch);
       if (!mountedRef.current || runIdRef.current !== runId) return;
+
+      const latestSnap = streamSnapshotRef.current;
+      const derived = buildFallbackRecommendationAndSummary(
+        s1.result,
+        s2.result,
+        s3.result,
+        latestSnap.appliances,
+        s3.readings_count,
+        latestSnap.tariffInrPerKwh,
+        latestSnap.monthlyBudgetInr,
+        latestSnap.occupants,
+        latestSnap.areaSqft,
+      );
+      const recResult = s3.result.recommendation_result ?? derived.recommendation_result;
+      const summaryResult = s3.result.summary ?? derived.summary;
 
       setSteps((prev) => ({
         ...prev,
@@ -381,6 +563,8 @@ export function useLiveAiPipeline({
         forecasting: s1.result,
         nilm: s2.result,
         anomaly_detection: s3.result,
+        recommendation_result: recResult,
+        summary: summaryResult,
         analyzed_at_utc: s3.completed_at_utc,
         readings_count: s3.readings_count,
       });
@@ -392,6 +576,8 @@ export function useLiveAiPipeline({
         forecasting: s1.result,
         nilm: s2.result,
         anomaly_detection: s3.result,
+        recommendation_result: recResult,
+        summary: summaryResult,
       });
     } catch (err) {
       if (!mountedRef.current || runIdRef.current !== runId) return;
@@ -417,22 +603,32 @@ export function useLiveAiPipeline({
     }
   }, [backendUrl]);
 
-  // Fixed-cadence automatic runner (60s interval, never per-reading, respects window + concurrency guards)
+  // Fixed-cadence automatic runner (triggers right away when toggled on, then repeats on cadence)
   useEffect(() => {
     if (!active || !autoCadenceEnabled) return;
-    const interval = window.setInterval(() => {
+    const maybeRun = () => {
       const snap = streamSnapshotRef.current;
       const bufferedCount = Math.max(snap.ticks.length, snap.serverStoredReadings);
       if (!inFlightRef.current && bufferedCount >= snap.minWindowReadings) {
         void runPipeline();
       }
-    }, AUTO_CADENCE_SECONDS * 1000);
+    };
+    maybeRun();
+    const interval = window.setInterval(maybeRun, AUTO_CADENCE_SECONDS * 1000);
     return () => window.clearInterval(interval);
   }, [active, autoCadenceEnabled, runPipeline]);
 
   return {
     buildingCategory,
     setBuildingCategory,
+    tariffInrPerKwh,
+    setTariffInrPerKwh,
+    monthlyBudgetInr,
+    setMonthlyBudgetInr,
+    occupants,
+    setOccupants,
+    areaSqft,
+    setAreaSqft,
     autoCadenceEnabled,
     setAutoCadenceEnabled,
     running,
