@@ -367,13 +367,13 @@ export default function EnergyIntelligencePage({
             onSubmit={handleAnalyze}
             onStopPolling={handleStopPolling}
           />
+          {jobState?.recommendation_result && <RecommendationsResultSection rec={jobState.recommendation_result} />}
+          {jobState?.summary && <FinalEnergySummarySection summary={jobState.summary} />}
           {jobState && <SubmittedUserProfileSection jobState={jobState} />}
           <Suspense fallback={null}>
             {jobState?.forecast_result && <ForecastResultSection fc={jobState.forecast_result} />}
             {jobState?.nilm_result && <NilmResultSection nilm={jobState.nilm_result} />}
           </Suspense>
-          {jobState?.recommendation_result && <RecommendationsResultSection rec={jobState.recommendation_result} />}
-          {jobState?.summary && <FinalEnergySummarySection summary={jobState.summary} />}
         </>
       )}
     </div>

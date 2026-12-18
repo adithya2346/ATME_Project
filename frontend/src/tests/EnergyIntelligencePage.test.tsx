@@ -229,16 +229,28 @@ it("validates CSV errors, previews valid CSV, and renders progressive sequential
 
   fireEvent.click(screen.getByRole("button", { name: /ANALYZE ENERGY CONSUMPTION/i }));
 
-  // Sections 1-5 appear dynamically on the same page
-  await waitFor(() => expect(screen.getByText("Section 2: XGBoost Energy Consumption Forecast")).toBeInTheDocument(), {
+  // Sections 1-5 appear dynamically in sequential visual order (1..5) on the same page
+  await waitFor(() => expect(screen.getByText("Section 4: XGBoost Energy Consumption Forecast")).toBeInTheDocument(), {
     timeout: 4000,
   });
-  await waitFor(() => expect(screen.getByText("Section 5: Final Energy Intelligence Summary")).toBeInTheDocument(), {
+  await waitFor(() => expect(screen.getByText("Section 2: Final Energy Intelligence Summary")).toBeInTheDocument(), {
     timeout: 4000,
   });
-  expect(screen.getByText("Section 1: Submitted User & Building Profile")).toBeInTheDocument();
-  expect(screen.getByText("Section 3: NILM Appliance-Level Circuit Disaggregation")).toBeInTheDocument();
-  expect(screen.getByText("Section 4: Personalized AI Energy Recommendations")).toBeInTheDocument();
+  const sec1 = screen.getByText("Section 1: Personalized AI Energy Recommendations");
+  const sec2 = screen.getByText("Section 2: Final Energy Intelligence Summary");
+  const sec3 = screen.getByText("Section 3: Submitted User & Building Profile");
+  const sec4 = screen.getByText("Section 4: XGBoost Energy Consumption Forecast");
+  const sec5 = screen.getByText("Section 5: NILM Appliance-Level Circuit Disaggregation");
+  expect(sec1).toBeInTheDocument();
+  expect(sec2).toBeInTheDocument();
+  expect(sec3).toBeInTheDocument();
+  expect(sec4).toBeInTheDocument();
+  expect(sec5).toBeInTheDocument();
+  // Verify top-to-bottom DOM order: Section 1 -> Section 2 -> Section 3 -> Section 4 -> Section 5
+  expect(sec1.compareDocumentPosition(sec2) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sec2.compareDocumentPosition(sec3) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sec3.compareDocumentPosition(sec4) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sec4.compareDocumentPosition(sec5) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText("Reduce Night-Time Base Load (Residential)")).toBeInTheDocument();
   expect(screen.getAllByText(/31\.40 kWh/)).toHaveLength(2);
 });
@@ -272,5 +284,5 @@ it("displays Failed step error cleanly and leaves downstream steps Waiting witho
 
   fireEvent.click(screen.getByRole("button", { name: /ANALYZE ENERGY CONSUMPTION/i }));
   expect(await screen.findByText("model checkpoint corrupted.")).toBeInTheDocument();
-  expect(screen.queryByText("Section 4: Personalized AI Energy Recommendations")).not.toBeInTheDocument();
+  expect(screen.queryByText("Section 1: Personalized AI Energy Recommendations")).not.toBeInTheDocument();
 });

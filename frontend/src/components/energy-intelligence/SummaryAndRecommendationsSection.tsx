@@ -20,7 +20,7 @@ export function SubmittedUserProfileSection({ jobState }: { jobState: EnergyAnal
     <section aria-label="User Information" className="glass-panel rounded-3xl p-6 space-y-4">
       <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <User className="size-4 text-glow" aria-hidden="true" />
-        <h2>Section 1: Submitted User &amp; Building Profile</h2>
+        <h2>Section 3: Submitted User &amp; Building Profile</h2>
       </div>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
         <div className="rounded-2xl border border-hairline bg-card/50 p-3">
@@ -62,7 +62,7 @@ export function RecommendationsResultSection({ rec }: { rec: EnergyRecommendatio
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Zap className="size-4 text-glow" aria-hidden="true" />
-          <h2>Section 4: Personalized AI Energy Recommendations</h2>
+          <h2>Section 1: Personalized AI Energy Recommendations</h2>
         </div>
         <span className="font-mono text-xs text-glow">
           Potential Monthly Savings: {rec.potential_monthly_saving_kwh.toFixed(1)} kWh (₹
@@ -121,7 +121,7 @@ export function FinalEnergySummarySection({ summary }: { summary: EnergySummaryR
     <section aria-label="Final Energy Summary" className="glass-panel rounded-3xl p-6 space-y-4">
       <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <Activity className="size-4 text-glow" aria-hidden="true" />
-        <h2>Section 5: Final Energy Intelligence Summary</h2>
+        <h2>Section 2: Final Energy Intelligence Summary</h2>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 text-xs">

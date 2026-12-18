@@ -41,7 +41,7 @@ export function ForecastResultSection({ fc }: { fc: EnergyForecastResult }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <TrendingUp className="size-4 text-glow" aria-hidden="true" />
-          <h2>Section 2: XGBoost Energy Consumption Forecast</h2>
+          <h2>Section 4: XGBoost Energy Consumption Forecast</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {fc.confidence_level && fc.confidence_level !== "normal" && (

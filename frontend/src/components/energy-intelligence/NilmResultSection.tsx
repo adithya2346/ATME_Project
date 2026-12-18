@@ -19,7 +19,7 @@ export function NilmResultSection({ nilm }: { nilm: EnergyNilmResult }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Cpu className="size-4 text-glow" aria-hidden="true" />
-          <h2>Section 3: NILM Appliance-Level Circuit Disaggregation</h2>
+          <h2>Section 5: NILM Appliance-Level Circuit Disaggregation</h2>
         </div>
         <span className="rounded-full border border-hairline bg-surface px-3 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
           Estimated (is_measured=false) · {nilm.capability_label}
