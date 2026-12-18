@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ENERGIX AI • Overview design study</title>
+<style>
+@font-face{font-family:Geist;src:url(../../frontend/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2)}
+:root{--canvas:#07110F;--card:#0D1C1B;--raised:#102723;--accent:#00E88F;--teal:#00C9B7;--warning:#FFB52E;--text:#F4F7F5;--muted:#A5B5B0;--border:#204039}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--text);font:14px Geist,system-ui}
+aside{width:248px;position:fixed;inset:0 auto 0 0;padding:32px 16px;border-right:1px solid var(--border);background:#091613;display:flex;flex-direction:column}
+b,nav div,footer,header,span,.label,.action{display:flex;align-items:center;gap:12px}
+b{font-size:21px;letter-spacing:-.7px}b svg{background:var(--accent);color:var(--canvas);width:34px;height:34px;padding:6px;border-radius:11px;fill:currentColor}
+small,p,nav,footer,.label{color:var(--muted)}
+small{font-size:12px}
+aside small{margin:9px 0 44px 9px}
+nav div{padding:14px 12px;border-radius:10px;margin-bottom:5px;font-weight:500}
+nav div:first-child{background:#003b2b;color:var(--accent);box-shadow:inset 3px 0}
+footer{margin-top:auto;border-top:1px solid var(--border);padding:20px 10px 0}
+main{margin-left:248px;padding:32px;max-width:1560px}
+header{margin-bottom:26px}header div{flex:1}header span{border:1px solid var(--border);padding:9px 13px;border-radius:32px;color:var(--muted);font-size:12px}
+h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-1px}h2{font-size:18px;font-weight:550;letter-spacing:-.4px}
+p{line-height:1.6;margin-top:7px}
+section{display:grid;gap:16px;grid-template-columns:repeat(4,1fr);margin-bottom:16px}
+article{background:linear-gradient(135deg,#102320,var(--card));padding:22px;border-radius:18px;border:1px solid var(--border);box-shadow:0 10px 24px #0002;position:relative;overflow:hidden}
+.label svg,article span svg{color:var(--accent)}
+strong{display:block;font-size:32px;margin-top:16px;font-weight:550}strong small{font-size:15px}
+.split{grid-template-columns:2fr 1fr}
+.hero{border-radius:24px;background:radial-gradient(ellipse at 80% 60%,#00644e88,transparent 52%),linear-gradient(110deg,#102d27,#09211e);padding:30px;border-color:#22614d}
+.hero h2{font-size:26px;margin-top:24px;letter-spacing:-.9px}
+.hero p{max-width:49%}
+.hero span{color:var(--accent);letter-spacing:1.8px;font-size:11px;font-weight:650}
+.action{display:inline-flex;border:1px solid #2c5149;border-radius:10px;padding:11px 16px;margin-top:22px;font-weight:550}
+.hero .action{background:var(--accent);color:var(--canvas);border:none}
+.art{position:absolute;right:1%;height:96%;width:46%;top:3%}
+.center{text-align:center;margin:22px auto 0;color:var(--muted)}
+.center svg{display:block;margin:0 auto 12px;color:var(--teal);width:32px;height:32px}
+.grid{margin-top:16px;background:repeating-linear-gradient(0deg,#16312b 0 1px,transparent 1px 40px);padding:52px 0;text-align:center;color:var(--muted)}
+.grid small{background:var(--card);padding:7px 14px}
+.menu{display:none}
+@media(max-width:1023px){aside{display:none}main{margin:0;padding:20px}.menu{display:block}section{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}}
+@media(max-width:639px){main{padding:16px}header span,header p{display:none}h1{font-size:24px}article{padding:16px}.label{font-size:12px;gap:6px}.label svg{width:15px}section{gap:10px}.hero{padding:22px}.hero p{max-width:100%}.art{position:relative;width:100%;height:170px}.hero h2{margin-top:4px}}
+</style>
+<aside><b><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-zap"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"></path></svg> ENERGIX AI</b><small>Smart Energy. Smarter Living.</small>
+<nav><div><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-dashboard"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>Overview</div>
+<div><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plug"><path d="M12 22v-5"></path><path d="M9 8V2"></path><path d="M15 8V2"></path><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path></svg>My Appliances</div>
+<div><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-gauge"><path d="m12 14 4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>Virtual Smart Meter</div>
+<div><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-brain-circuit"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M9 13a4.5 4.5 0 0 0 3-4"></path><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"></path><path d="M3.477 10.896a4 4 0 0 1 .585-.396"></path><path d="M6 18a4 4 0 0 1-1.967-.516"></path><path d="M12 13h4"></path><path d="M12 18h6a2 2 0 0 1 2 2v1"></path><path d="M12 8h8"></path><path d="M16 8V5a2 2 0 0 1 2-2"></path><circle cx="16" cy="13" r=".5"></circle><circle cx="18" cy="3" r=".5"></circle><circle cx="20" cy="21" r=".5"></circle><circle cx="20" cy="8" r=".5"></circle></svg>Energy Intelligence</div>
+<div><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-no-axes-combined"><path d="M12 16v5"></path><path d="M16 14v7"></path><path d="M20 10v11"></path><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"></path><path d="M4 18v3"></path><path d="M8 14v7"></path></svg>Reports</div>
+<div><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>Settings</div></nav>
+<footer><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-round"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg> Design preview</footer></aside>
+<main>
+<header><span class="menu"><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-menu"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></span><div><h1>Overview</h1><p>Connect a meter to see your home’s energy use.</p></div><span><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg> Meter offline</span><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bell"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg></header>
+<section><article><div class="label"><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-zap"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"></path></svg>Current power</div><strong>— <small>W</small></strong></article>
+<article><div class="label"><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-activity"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg>Consumption</div><strong>— <small>kWh</small></strong></article>
+<article><div class="label"><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-power"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>Active devices</div><strong>— <small>on</small></strong></article>
+<article><div class="label"><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>Power limit</div><strong>— <small>W</small></strong></article></section>
+<section class="split">
+<article class="hero"><span><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg> VIRTUAL SMART METER</span>
+<svg class="art" viewBox="0 0 320 240" aria-hidden="true">
+<defs><linearGradient id="wall" x2="1" y2="1"><stop stop-color="#00e88f" stop-opacity=".45"/><stop offset="1" stop-color="#002821"/></linearGradient>
+<pattern id="mesh" width="48" height="24" patternUnits="userSpaceOnUse"><path d="M0 12L24 0 48 12 24 24Z" stroke="#00c9b7" fill="none" opacity=".22"/></pattern></defs>
+<path fill="url(#mesh)" d="M0 156L160 76 320 156 160 236Z"/>
+<g stroke="#00e88f" fill="url(#wall)" stroke-linejoin="round">
+<path d="M41 157L165 95 281 153 157 215Z" fill="#092822"/>
+<path d="M41 157v8l116 58 124-62v-8l-124 62Z"/>
+<path d="M79 151V95l42-62 54 41v125Z"/>
+<path d="M175 199V74l72-36v125Z" fill="#07352e"/>
+<path d="M67 101l54-78 64 54 75-38-64-38-75 22" fill="#146252"/>
+<path d="M121 23l64 54 75-38-64-38Z" fill="#0a3b32"/>
+<path d="M138 37l75-26M154 51l75-31M170 64l75-34M145 15l65 49M170 8l65 44" fill="none" opacity=".65"/>
+<path d="M191 168v-57l41-21v58Z M211 101v57 M89 145v-36l16 8v36Z"/>
+<path d="M142 76l-25 34 17 7-6 30 25-37-17-7Z" fill="#00e88f"/>
+<path d="M0 181l47-23 40 20 31-16M226 175l36 18 58-29" fill="none"/>
+<circle cx="47" cy="158" r="4"/><circle cx="262" cy="193" r="4"/></g></svg>
+<h2>See what draws power</h2><p>Try virtual appliances and track how each one changes your total load.</p><div class="action">Connect now →</div></article>
+<article><span><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plug"><path d="M12 22v-5"></path><path d="M9 8V2"></path><path d="M15 8V2"></path><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path></svg><h2>My appliances</h2></span><div class="center"><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>No appliances yet</div><center><div class="action"><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> Add appliance</div></center></article>
+<article><span><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-spline"><path d="M3 3v16a2 2 0 0 0 2 2h16"></path><path d="M7 16c.5-2 1.5-7 4-7 2 0 2 3 4 3 2.5 0 4.5-5 5-7"></path></svg><h2>Live analytics</h2></span><div class="grid"><small>Waiting for meter readings</small></div></article>
+<article><span><svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-map-pin"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></svg><h2>Local weather</h2></span><p>Choose a location to see temperature and humidity alongside your usage.</p><div class="action">Set location →</div></article>
+</section><small>ENERGIX AI &nbsp; / &nbsp; Static design study · Controls are illustrative</small></main></html>
