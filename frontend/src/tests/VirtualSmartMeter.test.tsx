@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { VirtualMeterProvider } from "../context/VirtualMeterContext";
 import VirtualSmartMeterPage from "../pages/VirtualSmartMeterPage";
@@ -6,7 +6,7 @@ import VirtualSmartMeterPage from "../pages/VirtualSmartMeterPage";
 import {APPLIANCE_CATALOGUE} from "../features/myAppliances/catalogue";
 import {saveMyAppliancesToStorage} from "../features/myAppliances/storage";
 describe("VirtualSmartMeterPage", () => {
-  it("renders 15 appliances, toggles ON/OFF with power in Watts, and supports Start/Stop Simulation", () => {
+  it("renders 15 appliances, toggles ON/OFF with power in Watts, supports inline 50-item checkbox selection, and Start/Stop Simulation", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -38,6 +38,15 @@ describe("VirtualSmartMeterPage", () => {
     fireEvent.click(acToggle);
     expect(acToggle).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("1950 W")).toBeInTheDocument();
+
+    // Inline Option A checkbox picker opens, ticks Dishwasher, and confirms its reference wattage cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Select Appliances \(50\)/i }));
+    const selector = screen.getByLabelText("Select Your Home Appliances");
+    const dishCheckbox = within(selector).getByRole("checkbox", { name: /Dishwasher/i });
+    fireEvent.click(dishCheckbox);
+    fireEvent.click(within(selector).getByRole("button", { name: /^Confirm Reference Wattages$/i }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Confirm & Apply/i }));
+    expect(screen.getByRole("switch", { name: "Toggle Dishwasher" })).toBeEnabled();
 
     // Stop Simulation & Start Simulation footer controls
     const startBtn = screen.getByRole("button", { name: /Start Simulation/i });

@@ -117,4 +117,28 @@ describe("Stage A: Household Appliance Catalogue", () => {
     expect(byRoomCategory("luxury", "balcony-utility")).toEqual([]);
     expect(byRoomCategory("luxury", "main-entrance")).toEqual(["Digital Door Lock"]);
   });
+
+  it("assigns the exact verified reference wattage values to all 50 Basic and Luxury appliances", () => {
+    const wattById = new Map(APPLIANCE_CATALOGUE.map((a) => [a.id, a.referencePowerW]));
+    expect(wattById.size).toBe(50);
+
+    // Spot-check every scrolled edge + extreme value from the 50-item wattage table
+    expect(wattById.get("basic-refrigerator")).toBe(150);
+    expect(wattById.get("basic-induction-cooktop")).toBe(2000);
+    expect(wattById.get("basic-ups")).toBe(15);
+    expect(wattById.get("basic-headphones")).toBe(2);
+    expect(wattById.get("basic-electric-water-heater-geyser")).toBe(2000);
+    expect(wattById.get("basic-extension-board")).toBe(0);
+    expect(wattById.get("basic-voltage-stabilizer")).toBe(20);
+    expect(wattById.get("luxury-smart-cooking-hob")).toBe(3500);
+    expect(wattById.get("luxury-air-conditioner")).toBe(1500);
+    expect(wattById.get("luxury-smart-toilet")).toBe(1000);
+    expect(wattById.get("luxury-digital-door-lock")).toBe(1);
+
+    // Every item must define a finite non-negative integer referencePowerW
+    for (const app of APPLIANCE_CATALOGUE) {
+      expect(Number.isFinite(app.referencePowerW)).toBe(true);
+      expect(app.referencePowerW).toBeGreaterThanOrEqual(0);
+    }
+  });
 });

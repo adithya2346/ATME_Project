@@ -52,7 +52,7 @@ export function ConfigurePanel({
       lastCatalogueIdRef.current = null;
       return;
     }
-    if (lastCatalogueIdRef.current !== nextId) {
+      if (lastCatalogueIdRef.current !== nextId) {
       lastCatalogueIdRef.current = nextId;
       setDraft({
         quantityText: String(item.quantity),
@@ -62,7 +62,7 @@ export function ConfigurePanel({
       });
       setErrors({});
       setSaveNotice(null);
-      setAdvancedOpen(false);
+      setAdvancedOpen(true);
       setTooltipOpen(false);
     }
   }, [item]);
@@ -255,20 +255,33 @@ export function ConfigurePanel({
             <div className="grid gap-4 border-t border-hairline/70 p-4 sm:grid-cols-2">
               {/* Rated power W */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor={powerId} className="text-xs font-medium text-foreground">
                     Rated power (W)
                   </label>
-                  <button
-                    type="button"
-                    aria-expanded={tooltipOpen}
-                    aria-controls={powerHelpId}
-                    onClick={() => setTooltipOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-forecast hover:underline"
-                  >
-                    <HelpCircle className="size-3.5" aria-hidden="true" />
-                    Where do I find this?
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextDraft = { ...draft, ratedPowerText: String(meta.referencePowerW) };
+                        setDraft(nextDraft);
+                        setSaveNotice(`Applied reference estimate (${meta.referencePowerW.toLocaleString()} W) to draft — click Apply Changes to confirm.`);
+                      }}
+                      className="inline-flex items-center rounded-md border border-glow/40 bg-glow/10 px-2 py-0.5 font-mono text-[11px] text-glow hover:bg-glow/15"
+                    >
+                      Use ref ({meta.referencePowerW.toLocaleString()} W)
+                    </button>
+                    <button
+                      type="button"
+                      aria-expanded={tooltipOpen}
+                      aria-controls={powerHelpId}
+                      onClick={() => setTooltipOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-forecast hover:underline"
+                    >
+                      <HelpCircle className="size-3.5" aria-hidden="true" />
+                      Where do I find this?
+                    </button>
+                  </div>
                 </div>
                 <input
                   id={powerId}

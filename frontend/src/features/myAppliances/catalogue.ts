@@ -34,89 +34,89 @@ export const APPLIANCE_CATALOGUE: readonly CatalogueAppliance[] = [
   // BASIC (30)
   // ========================
   // Kitchen (8)
-  { id: "basic-refrigerator", name: "Refrigerator", category: "basic", defaultRoomId: "kitchen", iconKey: "refrigerator" },
-  { id: "basic-mixer-grinder", name: "Mixer Grinder", category: "basic", defaultRoomId: "kitchen", iconKey: "cup-soda" },
-  { id: "basic-water-purifier-ro", name: "Water Purifier (RO)", category: "basic", defaultRoomId: "kitchen", iconKey: "droplets" },
-  { id: "basic-electric-rice-cooker", name: "Electric Rice Cooker", category: "basic", defaultRoomId: "kitchen", iconKey: "cooking-pot" },
-  { id: "basic-induction-cooktop", name: "Induction Cooktop", category: "basic", defaultRoomId: "kitchen", iconKey: "flame" },
-  { id: "basic-electric-kettle", name: "Electric Kettle", category: "basic", defaultRoomId: "kitchen", iconKey: "coffee" },
-  { id: "basic-toaster", name: "Toaster", category: "basic", defaultRoomId: "kitchen", iconKey: "utensils" },
-  { id: "basic-wet-grinder", name: "Wet Grinder", category: "basic", defaultRoomId: "kitchen", iconKey: "cup-soda" },
+  { id: "basic-refrigerator", name: "Refrigerator", category: "basic", defaultRoomId: "kitchen", iconKey: "refrigerator", referencePowerW: 150 },
+  { id: "basic-mixer-grinder", name: "Mixer Grinder", category: "basic", defaultRoomId: "kitchen", iconKey: "cup-soda", referencePowerW: 750 },
+  { id: "basic-water-purifier-ro", name: "Water Purifier (RO)", category: "basic", defaultRoomId: "kitchen", iconKey: "droplets", referencePowerW: 40 },
+  { id: "basic-electric-rice-cooker", name: "Electric Rice Cooker", category: "basic", defaultRoomId: "kitchen", iconKey: "cooking-pot", referencePowerW: 700 },
+  { id: "basic-induction-cooktop", name: "Induction Cooktop", category: "basic", defaultRoomId: "kitchen", iconKey: "flame", referencePowerW: 2000 },
+  { id: "basic-electric-kettle", name: "Electric Kettle", category: "basic", defaultRoomId: "kitchen", iconKey: "coffee", referencePowerW: 1500 },
+  { id: "basic-toaster", name: "Toaster", category: "basic", defaultRoomId: "kitchen", iconKey: "utensils", referencePowerW: 800 },
+  { id: "basic-wet-grinder", name: "Wet Grinder", category: "basic", defaultRoomId: "kitchen", iconKey: "cup-soda", referencePowerW: 200 },
 
   // Drawing Room / Living Room (4)
-  { id: "basic-television", name: "Television", category: "basic", defaultRoomId: "drawing-room", iconKey: "tv" },
-  { id: "basic-ceiling-fan", name: "Ceiling Fan", category: "basic", defaultRoomId: "drawing-room", iconKey: "fan" },
-  { id: "basic-wifi-router", name: "Wi-Fi Router", category: "basic", defaultRoomId: "drawing-room", iconKey: "wifi" },
-  { id: "basic-set-top-box", name: "Set-Top Box", category: "basic", defaultRoomId: "drawing-room", iconKey: "radio" },
+  { id: "basic-television", name: "Television", category: "basic", defaultRoomId: "drawing-room", iconKey: "tv", referencePowerW: 100 },
+  { id: "basic-ceiling-fan", name: "Ceiling Fan", category: "basic", defaultRoomId: "drawing-room", iconKey: "fan", referencePowerW: 65 },
+  { id: "basic-wifi-router", name: "Wi-Fi Router", category: "basic", defaultRoomId: "drawing-room", iconKey: "wifi", referencePowerW: 12 },
+  { id: "basic-set-top-box", name: "Set-Top Box", category: "basic", defaultRoomId: "drawing-room", iconKey: "radio", referencePowerW: 15 },
 
   // Bedroom (4)
-  { id: "basic-bedside-lamp", name: "Bedside Lamp", category: "basic", defaultRoomId: "bedroom", iconKey: "lamp" },
-  { id: "basic-digital-alarm-clock", name: "Digital Alarm Clock", category: "basic", defaultRoomId: "bedroom", iconKey: "alarm-clock" },
-  { id: "basic-mobile-charger", name: "Mobile Charger", category: "basic", defaultRoomId: "bedroom", iconKey: "smartphone" },
-  { id: "basic-emergency-light", name: "Emergency Light", category: "basic", defaultRoomId: "bedroom", iconKey: "flashlight" },
+  { id: "basic-bedside-lamp", name: "Bedside Lamp", category: "basic", defaultRoomId: "bedroom", iconKey: "lamp", referencePowerW: 9 },
+  { id: "basic-digital-alarm-clock", name: "Digital Alarm Clock", category: "basic", defaultRoomId: "bedroom", iconKey: "alarm-clock", referencePowerW: 3 },
+  { id: "basic-mobile-charger", name: "Mobile Charger", category: "basic", defaultRoomId: "bedroom", iconKey: "smartphone", referencePowerW: 25 },
+  { id: "basic-emergency-light", name: "Emergency Light", category: "basic", defaultRoomId: "bedroom", iconKey: "flashlight", referencePowerW: 10 },
 
   // Study Room / Home Office (6)
-  { id: "basic-laptop", name: "Laptop", category: "basic", defaultRoomId: "study-room", iconKey: "laptop" },
-  { id: "basic-desktop-computer", name: "Desktop Computer", category: "basic", defaultRoomId: "study-room", iconKey: "monitor" },
-  { id: "basic-computer-monitor", name: "Computer Monitor", category: "basic", defaultRoomId: "study-room", iconKey: "monitor" },
-  { id: "basic-printer", name: "Printer", category: "basic", defaultRoomId: "study-room", iconKey: "printer" },
-  { id: "basic-ups", name: "UPS", category: "basic", defaultRoomId: "study-room", iconKey: "battery-charging" },
-  { id: "basic-headphones", name: "Headphones", category: "basic", defaultRoomId: "study-room", iconKey: "headphones" },
+  { id: "basic-laptop", name: "Laptop", category: "basic", defaultRoomId: "study-room", iconKey: "laptop", referencePowerW: 65 },
+  { id: "basic-desktop-computer", name: "Desktop Computer", category: "basic", defaultRoomId: "study-room", iconKey: "monitor", referencePowerW: 300 },
+  { id: "basic-computer-monitor", name: "Computer Monitor", category: "basic", defaultRoomId: "study-room", iconKey: "monitor", referencePowerW: 40 },
+  { id: "basic-printer", name: "Printer", category: "basic", defaultRoomId: "study-room", iconKey: "printer", referencePowerW: 100 },
+  { id: "basic-ups", name: "UPS", category: "basic", defaultRoomId: "study-room", iconKey: "battery-charging", referencePowerW: 15 },
+  { id: "basic-headphones", name: "Headphones", category: "basic", defaultRoomId: "study-room", iconKey: "headphones", referencePowerW: 2 },
 
   // Bathroom (2)
-  { id: "basic-electric-water-heater-geyser", name: "Electric Water Heater (Geyser)", category: "basic", defaultRoomId: "bathroom", iconKey: "shower-head" },
-  { id: "basic-exhaust-fan", name: "Exhaust Fan", category: "basic", defaultRoomId: "bathroom", iconKey: "wind" },
+  { id: "basic-electric-water-heater-geyser", name: "Electric Water Heater (Geyser)", category: "basic", defaultRoomId: "bathroom", iconKey: "shower-head", referencePowerW: 2000 },
+  { id: "basic-exhaust-fan", name: "Exhaust Fan", category: "basic", defaultRoomId: "bathroom", iconKey: "wind", referencePowerW: 35 },
 
   // Balcony / Utility Area (2)
-  { id: "basic-washing-machine", name: "Washing Machine", category: "basic", defaultRoomId: "balcony-utility", iconKey: "washing-machine" },
-  { id: "basic-water-pump-motor", name: "Water Pump Motor", category: "basic", defaultRoomId: "balcony-utility", iconKey: "waves" },
+  { id: "basic-washing-machine", name: "Washing Machine", category: "basic", defaultRoomId: "balcony-utility", iconKey: "washing-machine", referencePowerW: 500 },
+  { id: "basic-water-pump-motor", name: "Water Pump Motor", category: "basic", defaultRoomId: "balcony-utility", iconKey: "waves", referencePowerW: 750 },
 
   // Main Entrance / Common Household (4)
-  { id: "basic-electric-doorbell", name: "Electric Doorbell", category: "basic", defaultRoomId: "main-entrance", iconKey: "bell-ring" },
-  { id: "basic-home-inverter", name: "Home Inverter", category: "basic", defaultRoomId: "main-entrance", iconKey: "battery" },
-  { id: "basic-extension-board", name: "Extension Board", category: "basic", defaultRoomId: "main-entrance", iconKey: "plug" },
-  { id: "basic-voltage-stabilizer", name: "Voltage Stabilizer", category: "basic", defaultRoomId: "main-entrance", iconKey: "shield-check" },
+  { id: "basic-electric-doorbell", name: "Electric Doorbell", category: "basic", defaultRoomId: "main-entrance", iconKey: "bell-ring", referencePowerW: 5 },
+  { id: "basic-home-inverter", name: "Home Inverter", category: "basic", defaultRoomId: "main-entrance", iconKey: "battery", referencePowerW: 25 },
+  { id: "basic-extension-board", name: "Extension Board", category: "basic", defaultRoomId: "main-entrance", iconKey: "plug", referencePowerW: 0 },
+  { id: "basic-voltage-stabilizer", name: "Voltage Stabilizer", category: "basic", defaultRoomId: "main-entrance", iconKey: "shield-check", referencePowerW: 20 },
 
   // ========================
   // LUXURY (20)
   // ========================
   // Kitchen (5)
-  { id: "luxury-dishwasher", name: "Dishwasher", category: "luxury", defaultRoomId: "kitchen", iconKey: "sparkles" },
-  { id: "luxury-microwave-oven", name: "Microwave Oven", category: "luxury", defaultRoomId: "kitchen", iconKey: "microwave" },
-  { id: "luxury-built-in-electric-oven", name: "Built-in Electric Oven", category: "luxury", defaultRoomId: "kitchen", iconKey: "flame" },
-  { id: "luxury-automatic-coffee-machine", name: "Automatic Coffee Machine", category: "luxury", defaultRoomId: "kitchen", iconKey: "coffee" },
-  { id: "luxury-smart-cooking-hob", name: "Smart Cooking Hob", category: "luxury", defaultRoomId: "kitchen", iconKey: "cooking-pot" },
+  { id: "luxury-dishwasher", name: "Dishwasher", category: "luxury", defaultRoomId: "kitchen", iconKey: "sparkles", referencePowerW: 1800 },
+  { id: "luxury-microwave-oven", name: "Microwave Oven", category: "luxury", defaultRoomId: "kitchen", iconKey: "microwave", referencePowerW: 1400 },
+  { id: "luxury-built-in-electric-oven", name: "Built-in Electric Oven", category: "luxury", defaultRoomId: "kitchen", iconKey: "flame", referencePowerW: 2500 },
+  { id: "luxury-automatic-coffee-machine", name: "Automatic Coffee Machine", category: "luxury", defaultRoomId: "kitchen", iconKey: "coffee", referencePowerW: 1500 },
+  { id: "luxury-smart-cooking-hob", name: "Smart Cooking Hob", category: "luxury", defaultRoomId: "kitchen", iconKey: "cooking-pot", referencePowerW: 3500 },
 
   // Drawing Room / Living Room (6)
-  { id: "luxury-home-theatre-system", name: "Home Theatre System", category: "luxury", defaultRoomId: "drawing-room", iconKey: "volume-2" },
-  { id: "luxury-soundbar", name: "Soundbar", category: "luxury", defaultRoomId: "drawing-room", iconKey: "speaker" },
-  { id: "luxury-gaming-console", name: "Gaming Console", category: "luxury", defaultRoomId: "drawing-room", iconKey: "gamepad-2" },
-  { id: "luxury-projector-with-projection-screen", name: "Projector with Projection Screen", category: "luxury", defaultRoomId: "drawing-room", iconKey: "projector" },
-  { id: "luxury-air-purifier", name: "Air Purifier", category: "luxury", defaultRoomId: "drawing-room", iconKey: "wind" },
-  { id: "luxury-smart-home-automation-hub", name: "Smart Home Automation Hub", category: "luxury", defaultRoomId: "drawing-room", iconKey: "home" },
+  { id: "luxury-home-theatre-system", name: "Home Theatre System", category: "luxury", defaultRoomId: "drawing-room", iconKey: "volume-2", referencePowerW: 250 },
+  { id: "luxury-soundbar", name: "Soundbar", category: "luxury", defaultRoomId: "drawing-room", iconKey: "speaker", referencePowerW: 80 },
+  { id: "luxury-gaming-console", name: "Gaming Console", category: "luxury", defaultRoomId: "drawing-room", iconKey: "gamepad-2", referencePowerW: 200 },
+  { id: "luxury-projector-with-projection-screen", name: "Projector with Projection Screen", category: "luxury", defaultRoomId: "drawing-room", iconKey: "projector", referencePowerW: 250 },
+  { id: "luxury-air-purifier", name: "Air Purifier", category: "luxury", defaultRoomId: "drawing-room", iconKey: "wind", referencePowerW: 50 },
+  { id: "luxury-smart-home-automation-hub", name: "Smart Home Automation Hub", category: "luxury", defaultRoomId: "drawing-room", iconKey: "home", referencePowerW: 8 },
 
   // Bedroom (4)
-  { id: "luxury-air-conditioner", name: "Air Conditioner", category: "luxury", defaultRoomId: "bedroom", iconKey: "air-vent" },
-  { id: "luxury-smart-curtains", name: "Smart Curtains", category: "luxury", defaultRoomId: "bedroom", iconKey: "blinds" },
-  { id: "luxury-smart-mirror", name: "Smart Mirror", category: "luxury", defaultRoomId: "bedroom", iconKey: "scan-face" },
-  { id: "luxury-smart-lighting-control-system", name: "Smart Lighting Control System", category: "luxury", defaultRoomId: "bedroom", iconKey: "sliders" },
+  { id: "luxury-air-conditioner", name: "Air Conditioner", category: "luxury", defaultRoomId: "bedroom", iconKey: "air-vent", referencePowerW: 1500 },
+  { id: "luxury-smart-curtains", name: "Smart Curtains", category: "luxury", defaultRoomId: "bedroom", iconKey: "blinds", referencePowerW: 45 },
+  { id: "luxury-smart-mirror", name: "Smart Mirror", category: "luxury", defaultRoomId: "bedroom", iconKey: "scan-face", referencePowerW: 50 },
+  { id: "luxury-smart-lighting-control-system", name: "Smart Lighting Control System", category: "luxury", defaultRoomId: "bedroom", iconKey: "sliders", referencePowerW: 10 },
 
   // Study Room / Home Office (3)
-  { id: "luxury-3d-printer", name: "3D Printer", category: "luxury", defaultRoomId: "study-room", iconKey: "box" },
-  { id: "luxury-network-attached-storage-nas", name: "Network Attached Storage (NAS)", category: "luxury", defaultRoomId: "study-room", iconKey: "hard-drive" },
-  { id: "luxury-professional-video-conferencing-system", name: "Professional Video Conferencing System", category: "luxury", defaultRoomId: "study-room", iconKey: "video" },
+  { id: "luxury-3d-printer", name: "3D Printer", category: "luxury", defaultRoomId: "study-room", iconKey: "box", referencePowerW: 250 },
+  { id: "luxury-network-attached-storage-nas", name: "Network Attached Storage (NAS)", category: "luxury", defaultRoomId: "study-room", iconKey: "hard-drive", referencePowerW: 45 },
+  { id: "luxury-professional-video-conferencing-system", name: "Professional Video Conferencing System", category: "luxury", defaultRoomId: "study-room", iconKey: "video", referencePowerW: 120 },
 
   // Bathroom (1)
-  { id: "luxury-smart-toilet", name: "Smart Toilet", category: "luxury", defaultRoomId: "bathroom", iconKey: "sparkles" },
+  { id: "luxury-smart-toilet", name: "Smart Toilet", category: "luxury", defaultRoomId: "bathroom", iconKey: "sparkles", referencePowerW: 1000 },
 
   // Main Entrance / Common Household (1)
-  { id: "luxury-digital-door-lock", name: "Digital Door Lock", category: "luxury", defaultRoomId: "main-entrance", iconKey: "key-round" },
+  { id: "luxury-digital-door-lock", name: "Digital Door Lock", category: "luxury", defaultRoomId: "main-entrance", iconKey: "key-round", referencePowerW: 1 },
 ] as const;
 
 // Extra options for the virtual meter outside the original 50-item room guide.
 const additionalTypes: CatalogueAppliance[] = [
-  {id:"led-light",name:"LED Light",category:"basic",defaultRoomId:"bedroom",iconKey:"lamp"},
-  {id:"other",name:"Other",category:"basic",defaultRoomId:"main-entrance",iconKey:"plug"},
+  { id: "led-light", name: "LED Light", category: "basic", defaultRoomId: "bedroom", iconKey: "lamp", referencePowerW: 9 },
+  { id: "other", name: "Other", category: "basic", defaultRoomId: "main-entrance", iconKey: "plug", referencePowerW: 0 },
 ];
 
 export const CATALOGUE_BY_ID: ReadonlyMap<string, CatalogueAppliance> = new Map(

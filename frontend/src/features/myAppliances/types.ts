@@ -65,6 +65,7 @@ export interface CatalogueAppliance {
   readonly category: ApplianceCategory;
   readonly defaultRoomId: RoomId;
   readonly iconKey: ApplianceIconKey;
+  readonly referencePowerW: number;
 }
 
 export type ApplianceReadinessState =

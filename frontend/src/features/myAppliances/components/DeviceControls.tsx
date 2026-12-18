@@ -215,7 +215,13 @@ function Editor({
   );
 }
 
-export function DeviceControls({ onManage }: { onManage?: () => void }) {
+export function DeviceControls({
+  onManage,
+  embedded = false,
+}: {
+  onManage?: () => void;
+  embedded?: boolean;
+}) {
   const { appliances, activeCount, totalPowerW, updateInventory, runState } =
     useVirtualMeter();
   const [editing, setEditing] = useState<string | null>(null);
@@ -229,7 +235,11 @@ export function DeviceControls({ onManage }: { onManage?: () => void }) {
     <section className="devices" aria-label="Virtual appliance controls">
       <header>
         <div>
-          <h1>My Appliances</h1>
+          {embedded ? (
+            <h2 className="text-base font-semibold text-foreground">Virtual appliance switches &amp; live load</h2>
+          ) : (
+            <h1>My Appliances</h1>
+          )}
           <p>These switches control virtual appliances only.</p>
         </div>
         <button
@@ -331,14 +341,16 @@ export function DeviceGrid({
   ids,
   edit,
   remove,
+  compact = false,
 }: {
   ids?: Set<string>;
   edit?: (id: string) => void;
   remove?: (id: string) => void;
+  compact?: boolean;
 }) {
   const { appliances, toggleAppliance } = useVirtualMeter();
   return (
-    <div className="device-grid">
+    <div className={compact ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" : "device-grid"}>
       {appliances
         .filter((a) => !ids || ids.has(a.appliance_id))
         .map((a) => {
@@ -349,74 +361,136 @@ export function DeviceGrid({
           const over = limit !== undefined && a.currentPowerW > limit;
           return (
             <article
-              className="device"
+              className={
+                compact
+                  ? `rounded-2xl border p-3.5 transition-colors ${
+                      on ? "border-glow/60 bg-glow/10" : "border-hairline bg-card/85"
+                    }`
+                  : "device"
+              }
               key={id}
               data-on={on}
               aria-label={a.name}
             >
-              <header>
-                <div className="device-icon">
-                  <ApplianceIcon
-                    iconKey={CATALOGUE_BY_ID.get(id)!.iconKey}
-                    className="size-6"
-                  />
+              {compact ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface text-glow">
+                        <ApplianceIcon
+                          iconKey={CATALOGUE_BY_ID.get(id)!.iconKey}
+                          className="size-4"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-medium text-foreground">
+                          {a.name}
+                          {item.quantity > 1 ? " × " + item.quantity : ""}
+                        </h3>
+                        <p className="text-[11px] text-muted-foreground">{ROOM_LABEL_BY_ID[item.roomId]}</p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={"Toggle " + a.name}
+                      disabled={!a.nominalPowerW}
+                      aria-checked={on}
+                      onClick={() => toggleAppliance(id)}
+                      className={`inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors disabled:opacity-40 ${
+                        on
+                          ? "border-glow bg-glow text-black font-semibold"
+                          : "border-hairline bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {on ? "ON" : "OFF"}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs tabular-nums">
+                    <span className={on ? "font-semibold text-glow" : "text-foreground"}>
+                      {a.nominalPowerW ? `${a.currentPowerW} W` : "Confirm wattage"}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {a.nominalPowerW ? `${a.nominalPowerW} W rated` : "Needs confirmation"}
+                    </span>
+                  </div>
+
+                  {limit !== undefined && (
+                    <div className="device-limit !pb-0 text-[11px]" data-over={over}>
+                      {over && <TriangleAlert size={14} />}
+                      {over ? "Above limit" : "Limit"} · {limit} W
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label={"Toggle " + a.name}
-                  disabled={!a.nominalPowerW}
-                  aria-checked={on}
-                  onClick={() => toggleAppliance(id)}
-                >
-                  {on ? "On" : "Off"}
-                  <i />
-                </button>
-              </header>
-              <h2>
-                {a.name}
-                {item.quantity > 1 ? " × " + item.quantity : ""}
-              </h2>
-              <p>{ROOM_LABEL_BY_ID[item.roomId]}</p>
-              <div className="device-line">
-                <b>
-                  {a.nominalPowerW ? a.currentPowerW + " W" : "Set rated power"}
-                </b>
-                <span>
-                  {a.nominalPowerW
-                    ? a.nominalPowerW + " W rated"
-                    : "Setup needed"}
-                </span>
-              </div>
-              {a.nominalPowerW > 0 && (
-                <div className="device-track" aria-hidden="true" data-over={over}>
-                  <span style={{width:Math.min(100,100*a.currentPowerW/(limit??a.nominalPowerW))+"%"}}/>
-                </div>
-              )}
-              {a.history.length>0 && <p>{(a.energyKwh*1000).toFixed(2)} Wh this session</p>}
-              {limit !== undefined && (
-                <div className="device-limit" data-over={over}>
-                  {over && <TriangleAlert size={16} />}
-                  {over ? "Above limit" : "Limit"} · {limit} W
-                </div>
-              )}
-              {edit && remove && (
-                <footer>
-                  <button
-                    aria-label={"Configure " + a.name}
-                    onClick={() => edit(id)}
-                  >
-                    <Pencil />
-                    Edit
-                  </button>
-                  <button
-                    aria-label={"Delete " + a.name}
-                    onClick={() => remove(id)}
-                  >
-                    <Trash2 />
-                    Remove
-                  </button>
-                </footer>
+              ) : (
+                <>
+                  <header>
+                    <div className="device-icon">
+                      <ApplianceIcon
+                        iconKey={CATALOGUE_BY_ID.get(id)!.iconKey}
+                        className="size-6"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={"Toggle " + a.name}
+                      disabled={!a.nominalPowerW}
+                      aria-checked={on}
+                      onClick={() => toggleAppliance(id)}
+                    >
+                      {on ? "On" : "Off"}
+                      <i />
+                    </button>
+                  </header>
+                  <h2>
+                    {a.name}
+                    {item.quantity > 1 ? " × " + item.quantity : ""}
+                  </h2>
+                  <p>{ROOM_LABEL_BY_ID[item.roomId]}</p>
+                  <div className="device-line">
+                    <b>
+                      {a.nominalPowerW ? a.currentPowerW + " W" : "Set rated power"}
+                    </b>
+                    <span>
+                      {a.nominalPowerW
+                        ? a.nominalPowerW + " W rated"
+                        : "Setup needed"}
+                    </span>
+                  </div>
+                  {a.nominalPowerW > 0 && (
+                    <div className="device-track" aria-hidden="true" data-over={over}>
+                      <span style={{width:Math.min(100,100*a.currentPowerW/(limit??a.nominalPowerW))+"%"}}/>
+                    </div>
+                  )}
+                  {a.history.length>0 && <p>{(a.energyKwh*1000).toFixed(2)} Wh this session</p>}
+                  {limit !== undefined && (
+                    <div className="device-limit" data-over={over}>
+                      {over && <TriangleAlert size={16} />}
+                      {over ? "Above limit" : "Limit"} · {limit} W
+                    </div>
+                  )}
+                  {edit && remove && (
+                    <footer>
+                      <button
+                        aria-label={"Configure " + a.name}
+                        onClick={() => edit(id)}
+                      >
+                        <Pencil />
+                        Edit
+                      </button>
+                      <button
+                        aria-label={"Delete " + a.name}
+                        onClick={() => remove(id)}
+                      >
+                        <Trash2 />
+                        Remove
+                      </button>
+                    </footer>
+                  )}
+                </>
               )}
             </article>
           );
