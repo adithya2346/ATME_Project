@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Table as TableIcon } from "lucide-react";
 import {
   Area,
@@ -80,6 +80,10 @@ function exportChartCsv(data: ChartPoint[], unit: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const CHART_MARGIN = { top: 18, right: 16, bottom: 8, left: 4 };
+const AXIS_TICK_STYLE = { fill: "var(--muted-foreground)", fontSize: 11 };
+const TOOLTIP_CURSOR_STYLE = { stroke: "var(--foreground)", strokeOpacity: 0.25 };
+
 export const RechartsEnergyChart: React.FC<{
   data: ChartPoint[];
   unit?: string;
@@ -87,15 +91,39 @@ export const RechartsEnergyChart: React.FC<{
   emptyText?: string;
   title?: string;
   downloadFilename?: string;
-}> = ({
+}> = React.memo(function RechartsEnergyChart({
   data,
   unit = "kWh",
   height = 280,
   emptyText = "No verified telemetry series ingested for this selection yet.",
   title = "Observed vs Predicted Energy Series",
   downloadFilename = "energix-series.csv",
-}) => {
+}) {
   const [showTable, setShowTable] = useState(false);
+
+  const summary = useMemo(() => {
+    let peakActual: { t: string; val: number } | null = null;
+    let peakForecast: { t: string; val: number } | null = null;
+    let forecastStart: string | null = null;
+    let lastActual: string | null = null;
+    let maxSeriesVal = 0;
+    for (const pt of data) {
+      if (pt.actual !== undefined && pt.actual !== null && Number.isFinite(pt.actual)) {
+        lastActual = pt.t;
+        if (pt.actual > maxSeriesVal) maxSeriesVal = pt.actual;
+        if (!peakActual || pt.actual > peakActual.val) peakActual = { t: pt.t, val: pt.actual };
+      }
+      if (pt.forecast !== undefined && pt.forecast !== null && Number.isFinite(pt.forecast)) {
+        if (!forecastStart) forecastStart = pt.t;
+        if (pt.forecast > maxSeriesVal) maxSeriesVal = pt.forecast;
+        if (!peakForecast || pt.forecast > peakForecast.val) peakForecast = { t: pt.t, val: pt.forecast };
+      }
+    }
+    const yTickDigits = maxSeriesVal > 0 && maxSeriesVal < 2 ? 2 : maxSeriesVal < 10 ? 1 : 0;
+    const lastStamp = data[data.length - 1]?.t ?? null;
+    const showForecastZone = Boolean(lastActual && forecastStart && lastStamp && forecastStart !== lastStamp);
+    return { peakActual, peakForecast, forecastStart, lastStamp, yTickDigits, showForecastZone };
+  }, [data]);
 
   if (!data.length) {
     return (
@@ -108,26 +136,7 @@ export const RechartsEnergyChart: React.FC<{
     );
   }
 
-  let peakActual: { t: string; val: number } | null = null;
-  let peakForecast: { t: string; val: number } | null = null;
-  let forecastStart: string | null = null;
-  let lastActual: string | null = null;
-  let maxSeriesVal = 0;
-  for (const pt of data) {
-    if (pt.actual !== undefined && pt.actual !== null && Number.isFinite(pt.actual)) {
-      lastActual = pt.t;
-      if (pt.actual > maxSeriesVal) maxSeriesVal = pt.actual;
-      if (!peakActual || pt.actual > peakActual.val) peakActual = { t: pt.t, val: pt.actual };
-    }
-    if (pt.forecast !== undefined && pt.forecast !== null && Number.isFinite(pt.forecast)) {
-      if (!forecastStart) forecastStart = pt.t;
-      if (pt.forecast > maxSeriesVal) maxSeriesVal = pt.forecast;
-      if (!peakForecast || pt.forecast > peakForecast.val) peakForecast = { t: pt.t, val: pt.forecast };
-    }
-  }
-  const yTickDigits = maxSeriesVal > 0 && maxSeriesVal < 2 ? 2 : maxSeriesVal < 10 ? 1 : 0;
-  const lastStamp = data[data.length - 1]?.t ?? null;
-  const showForecastZone = Boolean(lastActual && forecastStart && lastStamp && forecastStart !== lastStamp);
+  const { peakActual, peakForecast, forecastStart, lastStamp, yTickDigits, showForecastZone } = summary;
 
   return (
     <figure aria-label={title} className="space-y-3">
@@ -176,7 +185,7 @@ export const RechartsEnergyChart: React.FC<{
 
       <div role="img" aria-label={`${title} (${unit}, UTC timestamps)`} style={{ width: "100%", height }}>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 18, right: 16, bottom: 8, left: 4 }}>
+          <ComposedChart data={data} margin={CHART_MARGIN}>
             <defs>
               <linearGradient id="energix-recorded-fill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--chart-actual)" stopOpacity={0.28} />
@@ -201,7 +210,7 @@ export const RechartsEnergyChart: React.FC<{
               tickLine={false}
               axisLine={false}
               minTickGap={42}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+              tick={AXIS_TICK_STYLE}
             />
             <YAxis
               width={68}
@@ -210,10 +219,10 @@ export const RechartsEnergyChart: React.FC<{
               tickCount={5}
               unit={` ${unit}`}
               tickFormatter={(v: number) => v.toFixed(yTickDigits)}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+              tick={AXIS_TICK_STYLE}
             />
             <Tooltip
-              cursor={{ stroke: "var(--foreground)", strokeOpacity: 0.25 }}
+              cursor={TOOLTIP_CURSOR_STYLE}
               content={<CustomTooltip unit={unit} />}
             />
             <Area
@@ -291,4 +300,4 @@ export const RechartsEnergyChart: React.FC<{
       )}
     </figure>
   );
-};
+});

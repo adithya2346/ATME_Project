@@ -16,6 +16,7 @@
   --forecast: #00C9B7;
   --foreground: #F4F7F5;
   --hairline: #204039;
+  --control-border: #3F7669;
   --card: #0D1C1B;
   --popover: #102723;
   --muted: #102723;
@@ -54,6 +55,18 @@
     outline: 2px solid var(--glow);
     outline-offset: 2px;
   }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    border-color: var(--control-border);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
 }
 
 .glass-panel {
@@ -82,6 +95,13 @@
   mask-image: radial-gradient(ellipse 85% 75% at 50% 25%, black 20%, transparent 78%);
 }
 
+@media (max-width: 639px) {
+  .glass-panel {
+    background: var(--card);
+    box-shadow: var(--shadow-panel);
+  }
+}
+
 @media (pointer: coarse) {
   button,
   [role="button"],
@@ -99,5 +119,33 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  aside.rail,
+  .toolstrip,
+  dialog {
+    display: none !important;
+  }
+
+  .workspace {
+    display: block !important;
+    grid-template-columns: 1fr !important;
+  }
+
+  main {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .glass-panel,
+  .glass-pill {
+    box-shadow: none !important;
+    background: transparent !important;
   }
 }

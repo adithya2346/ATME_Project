@@ -56,7 +56,7 @@ function StepBadge({
       </div>
       <div className="mt-1 text-sm font-semibold text-foreground">{label}</div>
       {error && (
-        <p role="alert" className="mt-1 text-[11px] text-destructive">
+        <p className="mt-1 text-[11px] text-destructive">
           {error}
         </p>
       )}
@@ -292,6 +292,7 @@ export function AnalysisInputForm({
               aria-label="Upload electricity CSV"
               type="file"
               accept=".csv,text/csv"
+              tabIndex={-1}
               className="sr-only"
               onChange={(e) => {
                 const picked = e.target.files?.[0] ?? null;
@@ -393,10 +394,11 @@ export function AnalysisInputForm({
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left font-mono text-[11px]">
+                    <caption className="sr-only">CSV first 5 data rows preview</caption>
                     <thead>
                       <tr className="border-b border-hairline text-muted-foreground">
                         {csvPreview.headers.slice(0, 6).map((h) => (
-                          <th key={h} className="py-1.5 pr-3">
+                          <th key={h} scope="col" className="py-1.5 pr-3">
                             {h}
                           </th>
                         ))}

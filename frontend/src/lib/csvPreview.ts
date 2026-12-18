@@ -1,9 +1,18 @@
 import type { CsvClientPreview } from "../types/energyAnalysis";
-import { MAX_CSV_BYTES, MAX_CSV_ROWS, analyzeCsvText } from "./csvAnalyzer";
+import { MAX_CSV_BYTES, MAX_CSV_ROWS } from "./csvLimits";
 
 export { MAX_CSV_BYTES, MAX_CSV_ROWS };
 
 export const WORKER_THRESHOLD_BYTES = 256 * 1024; // 256 KB
+
+async function runMainThreadAnalyze(
+  text: string,
+  filename: string,
+  fileSizeBytes: number,
+): Promise<CsvClientPreview> {
+  const { analyzeCsvText } = await import("./csvAnalyzer");
+  return analyzeCsvText(text, filename, fileSizeBytes, "main-thread");
+}
 
 function runWorkerInspect(
   text: string,
@@ -12,41 +21,60 @@ function runWorkerInspect(
   signal?: AbortSignal,
 ): Promise<CsvClientPreview> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted CSV inspection", "AbortError"));
+      return;
+    }
+
     let worker: Worker;
     try {
       worker = new Worker(new URL("../workers/csvInspect.worker.ts", import.meta.url), { type: "module" });
     } catch {
-      resolve(analyzeCsvText(text, filename, fileSizeBytes, "main-thread"));
+      void runMainThreadAnalyze(text, filename, fileSizeBytes).then(resolve, reject);
       return;
     }
 
+    let settled = false;
     const cleanup = () => {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
       worker.terminate();
       signal?.removeEventListener("abort", onAbort);
     };
 
     const onAbort = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
       reject(new DOMException("Aborted CSV inspection", "AbortError"));
     };
 
-    if (signal?.aborted) {
-      cleanup();
-      reject(new DOMException("Aborted CSV inspection", "AbortError"));
-      return;
-    }
     signal?.addEventListener("abort", onAbort, { once: true });
 
     worker.onmessage = (event: MessageEvent<CsvClientPreview>) => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(event.data);
     };
 
-    worker.onerror = () => {
+    const fallbackToMain = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
-      // Fallback safely to main-thread analysis if the bundler/CSP blocks workers
-      resolve(analyzeCsvText(text, filename, fileSizeBytes, "main-thread"));
+      if (signal?.aborted) {
+        reject(new DOMException("Aborted CSV inspection", "AbortError"));
+        return;
+      }
+      void runMainThreadAnalyze(text, filename, fileSizeBytes).then(resolve, reject);
     };
+
+    worker.onerror = (ev) => {
+      ev.preventDefault?.();
+      fallbackToMain();
+    };
+    worker.onmessageerror = fallbackToMain;
 
     worker.postMessage({ text, filename, fileSizeBytes });
   });
@@ -99,7 +127,7 @@ export async function inspectCsvFile(
     return runWorkerInspect(text, filename, file.size, options?.signal);
   }
 
-  return analyzeCsvText(text, filename, file.size, "main-thread");
+  return runMainThreadAnalyze(text, filename, file.size);
 }
 
 export function formatBytes(bytes: number): string {

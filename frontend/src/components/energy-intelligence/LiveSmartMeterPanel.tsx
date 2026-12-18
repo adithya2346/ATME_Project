@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -164,11 +165,20 @@ export function LiveSmartMeterPanel({
           ? "Disconnected (Error)"
           : "Disconnected";
 
-  const forecastChartPoints = (results.forecasting?.points ?? []).map((pt) => ({
-    t: pt.timestamp_utc,
-    actual: null,
-    forecast: pt.predicted_kwh,
-  }));
+  const forecastPoints = results.forecasting?.points;
+  const forecastChartPoints = useMemo(
+    () =>
+      (forecastPoints ?? []).map((pt) => ({
+        t: pt.timestamp_utc,
+        actual: null,
+        forecast: pt.predicted_kwh,
+      })),
+    [forecastPoints],
+  );
+
+  const pipelineSummaryText = running
+    ? `Sequential pipeline running: Forecasting ${steps.forecasting.status}, NILM ${steps.nilm.status}, Anomaly ${steps.anomaly.status}.`
+    : `Pipeline status: Forecasting ${steps.forecasting.status}, NILM ${steps.nilm.status}, Anomaly ${steps.anomaly.status}.`;
 
   return (
     <div className="space-y-6">
@@ -274,7 +284,7 @@ export function LiveSmartMeterPanel({
         </div>
 
         {!windowReady && (
-          <div role="status" className="rounded-2xl border border-signal/40 bg-signal/10 px-4 py-3 text-xs text-signal">
+          <div className="rounded-2xl border border-signal/40 bg-signal/10 px-4 py-3 text-xs text-signal">
             Waiting for minimum live window: buffered{" "}
             <span className="font-mono font-semibold">{effectiveWindowCount}</span> of{" "}
             <span className="font-mono font-semibold">{minWindowReadings}</span> required readings. Start streaming in Virtual Smart Meter or click Connect &amp; Stream.
@@ -293,15 +303,16 @@ export function LiveSmartMeterPanel({
         {hasReadings && appliances.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
+              <caption className="sr-only">Live Virtual Smart Meter appliance telemetry readings</caption>
               <thead>
                 <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                  <th className="py-2 pr-3">Appliance</th>
-                  <th className="py-2 pr-3">ID</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2 pr-3 text-right">Power (W)</th>
-                  <th className="py-2 pr-3 text-right">Current (A)</th>
-                  <th className="py-2 pr-3 text-right">Voltage (V)</th>
-                  <th className="py-2 text-right">Last Ack</th>
+                  <th scope="col" className="py-2 pr-3">Appliance</th>
+                  <th scope="col" className="py-2 pr-3">ID</th>
+                  <th scope="col" className="py-2 pr-3">Status</th>
+                  <th scope="col" className="py-2 pr-3 text-right">Power (W)</th>
+                  <th scope="col" className="py-2 pr-3 text-right">Current (A)</th>
+                  <th scope="col" className="py-2 pr-3 text-right">Voltage (V)</th>
+                  <th scope="col" className="py-2 text-right">Last Ack</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -359,13 +370,14 @@ export function LiveSmartMeterPanel({
       </section>
 
       {/* Sequential Execution Pipeline: MODEL 1 -> MODEL 2 -> MODEL 3 */}
-      <section className="glass-panel rounded-3xl p-6 space-y-3" aria-live="polite">
+      <section className="glass-panel rounded-3xl p-6 space-y-3">
+        <p className="sr-only" aria-live="polite">{pipelineSummaryText}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Activity className="size-4 text-glow" aria-hidden="true" />
-            <h3 className="text-sm font-medium text-foreground">
+            <h2 className="text-sm font-medium text-foreground">
               Sequential AI Pipeline (Forecasting → NILM → Anomaly)
-            </h3>
+            </h2>
           </div>
           <Eyebrow>Virtual Smart Meter Source</Eyebrow>
         </div>
@@ -426,7 +438,9 @@ export function LiveSmartMeterPanel({
             <div className="glass-panel rounded-3xl p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <Eyebrow>01 · Energy Forecasting Result</Eyebrow>
+                  <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                    01 · Energy Forecasting Result
+                  </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     Model: <span className="font-mono text-foreground">{results.forecasting.model_name}</span> · Observed hours:{" "}
                     <span className="font-mono text-foreground">{results.forecasting.history_hours_observed}h</span>
@@ -469,7 +483,9 @@ export function LiveSmartMeterPanel({
               <div className="glass-panel rounded-3xl p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <Eyebrow>02 · NILM Appliance Disaggregation</Eyebrow>
+                    <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                      02 · NILM Appliance Disaggregation
+                    </h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {results.nilm.model_name} ({results.nilm.model_version}) · Aggregate-only input
                     </p>
@@ -506,7 +522,9 @@ export function LiveSmartMeterPanel({
               <div className="glass-panel rounded-3xl p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <Eyebrow>03 · Anomaly Detection Result</Eyebrow>
+                    <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                      03 · Anomaly Detection Result
+                    </h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       Timestamp: <span className="font-mono text-foreground">{formatUtcTimestamp(results.anomaly_detection.timestamp)}</span>
                     </p>

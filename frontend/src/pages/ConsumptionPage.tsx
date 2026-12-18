@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { consumption, type ConsumptionSummary, type Filters } from "../lib/consumption";
 import { formatTimestampWithZone } from "../lib/format";
 import { PageHeader } from "../components/ui/Primitives";
@@ -9,7 +9,7 @@ export interface ConsumptionProps {
   report?: boolean;
 }
 
-export default function ConsumptionPage({ token, buildingId, report = false }: ConsumptionProps) {
+const ConsumptionPage = memo(function ConsumptionPage({ token, buildingId, report = false }: ConsumptionProps) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [mode, setMode] = useState("live");
@@ -237,4 +237,6 @@ export default function ConsumptionPage({ token, buildingId, report = false }: C
       </section>
     </div>
   );
-}
+});
+
+export default ConsumptionPage;

@@ -275,13 +275,18 @@ export const api = {
     request<{ models: Array<Record<string, unknown>> }>("/api/v1/models", { signal }, token),
   modelsComparison: (token: string) => request<Record<string, unknown>>("/api/v1/models/comparison", {}, token),
   listJobs: (token: string) => request<{ jobs: Array<Record<string, unknown>> }>("/api/v1/jobs", {}, token),
-  getReport: (token: string, bid: string, params: { report_type?: string; mode?: string; start?: string; end?: string }) => {
+  getReport: (
+    token: string,
+    bid: string,
+    params: { report_type?: string; mode?: string; start?: string; end?: string },
+    signal?: AbortSignal
+  ) => {
     const qs = new URLSearchParams();
     if (params.report_type) qs.set("report_type", params.report_type);
     if (params.mode) qs.set("mode", params.mode);
     if (params.start) qs.set("start", params.start);
     if (params.end) qs.set("end", params.end);
-    return request<Record<string, unknown>>(`/api/v1/reports/${encodeURIComponent(bid)}?${qs.toString()}`, {}, token);
+    return request<Record<string, unknown>>(`/api/v1/reports/${encodeURIComponent(bid)}?${qs.toString()}`, { signal }, token);
   },
   downloadReportExport: async (
     token: string,

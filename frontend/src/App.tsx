@@ -355,16 +355,14 @@ function Workspace({
             />
           )}
           {page === "settings" && (
-            <>
-              <LocationWeatherCard selectedBuildingLabel={selectedBuilding?.display_name} />
             <SettingsPage
               token={session.token}
               user={session.user}
               selectedBuilding={selectedBuilding}
               tariffs={ws.tariffs}
               onRefreshAll={ws.refreshOrgLists}
+              locationSlot={<LocationWeatherCard selectedBuildingLabel={selectedBuilding?.display_name} />}
             />
-            </>
           )}
         </Suspense>
     </AppShell>

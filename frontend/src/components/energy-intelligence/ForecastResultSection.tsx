@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { BarChart3, Download, Table as TableIcon, TrendingUp } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatCurrency } from "../../lib/format";
@@ -26,6 +26,15 @@ function downloadRowsCsv(filename: string, header: string, lines: string[]) {
 export function ForecastResultSection({ fc }: { fc: EnergyForecastResult }) {
   const [showHourlyTable, setShowHourlyTable] = useState(false);
   const [showDailyTable, setShowDailyTable] = useState(false);
+  const chartData = useMemo(
+    () =>
+      fc.historical_vs_forecast.map((pt) => ({
+        t: pt.timestamp_utc,
+        actual: pt.actual_kwh,
+        forecast: pt.predicted_kwh,
+      })),
+    [fc.historical_vs_forecast],
+  );
 
   return (
     <section aria-label="Forecasting Results" className="glass-panel rounded-2xl p-6 space-y-5">
@@ -86,11 +95,7 @@ export function ForecastResultSection({ fc }: { fc: EnergyForecastResult }) {
           Historical vs Predicted Consumption (kWh, UTC)
         </h3>
         <RechartsEnergyChart
-          data={fc.historical_vs_forecast.map((pt) => ({
-            t: pt.timestamp_utc,
-            actual: pt.actual_kwh,
-            forecast: pt.predicted_kwh,
-          }))}
+          data={chartData}
           height={280}
           title="Historical vs Predicted Consumption"
           downloadFilename="ai-energy-historical-vs-forecast.csv"

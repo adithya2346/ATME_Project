@@ -114,9 +114,10 @@ export function useLiveAiPipeline({
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
-  const cancelledByUserRef = useRef(false);
+  const runIdRef = useRef(0);
+  const onCompleteRef = useRef(onCompleteAnalysis);
 
-  // Keep latest stream inputs in refs so sequential runs and cadence timers never read stale closures
+  // Keep latest stream inputs in refs cleanly via effect so sequential runs never race or read stale closures
   const streamSnapshotRef = useRef({
     ticks,
     voltage,
@@ -128,7 +129,24 @@ export function useLiveAiPipeline({
     serverStoredReadings,
     minWindowReadings,
   });
-  streamSnapshotRef.current = {
+
+  useEffect(() => {
+    onCompleteRef.current = onCompleteAnalysis;
+  }, [onCompleteAnalysis]);
+
+  useEffect(() => {
+    streamSnapshotRef.current = {
+      ticks,
+      voltage,
+      maxCapacityW,
+      frequency,
+      appliances,
+      meterId,
+      buildingCategory,
+      serverStoredReadings,
+      minWindowReadings,
+    };
+  }, [
     ticks,
     voltage,
     maxCapacityW,
@@ -138,12 +156,13 @@ export function useLiveAiPipeline({
     buildingCategory,
     serverStoredReadings,
     minWindowReadings,
-  };
+  ]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      runIdRef.current += 1;
       abortRef.current?.abort();
       abortRef.current = null;
       inFlightRef.current = false;
@@ -180,7 +199,7 @@ export function useLiveAiPipeline({
 
   const cancelPipeline = useCallback(() => {
     if (!inFlightRef.current) return;
-    cancelledByUserRef.current = true;
+    runIdRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     inFlightRef.current = false;
@@ -277,8 +296,8 @@ export function useLiveAiPipeline({
       return;
     }
 
+    const runId = ++runIdRef.current;
     inFlightRef.current = true;
-    cancelledByUserRef.current = false;
     setRunning(true);
     setError(null);
     setNotice(null);
@@ -298,7 +317,7 @@ export function useLiveAiPipeline({
       }));
       const readingsBatch = buildUploadBatch();
       const s1 = await executeStep("forecasting", base, readingsBatch);
-      if (!mountedRef.current || cancelledByUserRef.current) return;
+      if (!mountedRef.current || runIdRef.current !== runId) return;
 
       setServerStoredReadings((prev) => Math.max(prev, s1.readings_count));
       setSteps((prev) => ({
@@ -322,7 +341,7 @@ export function useLiveAiPipeline({
       // Step 2: NILM Appliance Disaggregation
       activeStep = "nilm";
       const s2 = await executeStep("nilm", base);
-      if (!mountedRef.current || cancelledByUserRef.current) return;
+      if (!mountedRef.current || runIdRef.current !== runId) return;
 
       setSteps((prev) => ({
         ...prev,
@@ -345,7 +364,7 @@ export function useLiveAiPipeline({
       // Step 3: Anomaly Detection
       activeStep = "anomaly";
       const s3 = await executeStep("anomaly", base);
-      if (!mountedRef.current || cancelledByUserRef.current) return;
+      if (!mountedRef.current || runIdRef.current !== runId) return;
 
       setSteps((prev) => ({
         ...prev,
@@ -366,7 +385,7 @@ export function useLiveAiPipeline({
         readings_count: s3.readings_count,
       });
 
-      onCompleteAnalysis?.({
+      onCompleteRef.current?.({
         analyzed_at_utc: s3.completed_at_utc,
         source: s3.source,
         readings_count: s3.readings_count,
@@ -375,7 +394,7 @@ export function useLiveAiPipeline({
         anomaly_detection: s3.result,
       });
     } catch (err) {
-      if (!mountedRef.current || cancelledByUserRef.current) return;
+      if (!mountedRef.current || runIdRef.current !== runId) return;
       const msg = (err as Error).message || `Sequential '${activeStep}' step failed.`;
       setError(msg);
       // Stop on failure, mark failing step Failed, leave downstream Waiting, preserve upstream outputs
@@ -389,12 +408,14 @@ export function useLiveAiPipeline({
         },
       }));
     } finally {
-      inFlightRef.current = false;
-      if (mountedRef.current) {
-        setRunning(false);
+      if (runIdRef.current === runId) {
+        inFlightRef.current = false;
+        if (mountedRef.current) {
+          setRunning(false);
+        }
       }
     }
-  }, [backendUrl, onCompleteAnalysis]);
+  }, [backendUrl]);
 
   // Fixed-cadence automatic runner (60s interval, never per-reading, respects window + concurrency guards)
   useEffect(() => {
