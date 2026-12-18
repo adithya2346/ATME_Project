@@ -1,3 +1,5 @@
+import { startMeterStream } from "../lib/meterStream";
+import { summarize, type Minute } from "../lib/meterHistory";
 import React, {
   createContext,
   useCallback,
@@ -29,7 +31,7 @@ import {
   type StorageLoadResult,
 } from "../features/myAppliances/storage";
 
-const MAX_TICK_HISTORY = 1800;
+const MAX_TICK_HISTORY = 300;
 const acId = "luxury-air-conditioner";
 
 function configure(
@@ -87,6 +89,7 @@ interface VirtualMeterContextValue {
   activeCount: number;
   topContributors: Array<{ name: string; powerW: number }>;
   ticks: MeterTickPoint[];
+  minutes: Minute[];
   alerts: OverloadAlert[];
   streamingEnabled: boolean;
   transmissionIntervalSec: number;
@@ -206,6 +209,7 @@ function MeterSession({
   const [frequency, setFrequency] = useState<number>(50.0);
   const [maxCapacityW, setMaxCapacityW] = useState<number>(4000);
   const [warningThresholdPct, setWarningThresholdPct] = useState<number>(80);
+  const [minutes, setMinutes] = useState<Minute[]>([]);
   const [ticks, setTicks] = useState<MeterTickPoint[]>([]);
   const [alerts, setAlerts] = useState<OverloadAlert[]>([]);
 
@@ -227,8 +231,6 @@ function MeterSession({
 
   const spikeBoostRef = useRef<number>(0);
   const prevOverloadRef = useRef<boolean>(false);
-  const wsRef = useRef<WebSocket | null>(null);
-  const tickCountRef = useRef<number>(0);
   const latestPayloadRef = useRef<VirtualMeterReadingPayload | null>(null);
 
   const totalPowerW = useMemo(
@@ -408,6 +410,7 @@ function MeterSession({
       nextApps.forEach((a) => {
         if (a.status === "ON") topMap[a.name] = a.currentPowerW;
       });
+      setMinutes((prev) => summarize(prev, now.getTime(), sumW));
       setTicks((prevTicks) => [
         ...prevTicks.slice(-(MAX_TICK_HISTORY - 1)),
         {
@@ -443,121 +446,16 @@ function MeterSession({
 
   useEffect(() => {
     if (!hasConfigured || !streamingEnabled || runState !== "running") {
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
       setConnectionStatus("disconnected");
       return;
     }
-
-    const base = backendUrl.replace(/\/+$/, "");
-    const wsBase = base.replace(/^http/, "ws");
-    let disposed = false;
-
-    const connectWs = () => {
-      if (disposed || typeof WebSocket === "undefined") return;
-      try {
-        setConnectionStatus("connecting");
-        const ws = new WebSocket(`${wsBase}/api/v1/virtual-meter/ws`);
-        wsRef.current = ws;
-        ws.onopen = () => {
-          if (!disposed) setConnectionStatus("connected");
-        };
-        ws.onerror = () => {
-          if (!disposed) setConnectionStatus("error");
-        };
-        ws.onclose = () => {
-          if (!disposed) setConnectionStatus("disconnected");
-        };
-      } catch {
-        setConnectionStatus("error");
-      }
-    };
-
-    connectWs();
-
-    const txTimer = window.setInterval(
-      async () => {
-        tickCountRef.current += 1;
-        const payload = latestPayloadRef.current;
-        if (!payload) return;
-        if (
-          payload.total_power_w > 100000 ||
-          payload.current > 500 ||
-          payload.voltage <= 0
-        ) {
-          setConnectionStatus("error");
-          pushLog({
-            timestamp: payload.timestamp,
-            transport: "rest",
-            status: "error",
-            totalPowerW: payload.total_power_w,
-            overload: payload.overload,
-            detail:
-              "Reading exceeds the supported meter range. Transmission skipped.",
-          });
-          return;
-        }
-
-        const ws = wsRef.current;
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          try {
-            ws.send(JSON.stringify(payload));
-            pushLog({
-              timestamp: payload.timestamp,
-              transport: "ws",
-              status: "ok",
-              totalPowerW: payload.total_power_w,
-              overload: payload.overload,
-              detail: "WebSocket stream ACK",
-            });
-            return;
-          } catch {
-            // Fall through to REST
-          }
-        }
-
-        // Automatic REST fallback + reconnect attempt
-        try {
-          const res = await fetch(`${base}/api/v1/virtual-meter/readings`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          setConnectionStatus("connected");
-          pushLog({
-            timestamp: payload.timestamp,
-            transport: "rest",
-            status: "ok",
-            totalPowerW: payload.total_power_w,
-            overload: payload.overload,
-            detail: "REST POST /readings ok",
-          });
-        } catch (err) {
-          setConnectionStatus("error");
-          pushLog({
-            timestamp: payload.timestamp,
-            transport: "rest",
-            status: "error",
-            totalPowerW: payload.total_power_w,
-            overload: payload.overload,
-            detail: (err as Error).message || "Transmission failed",
-          });
-        }
-      },
-      Math.max(1, transmissionIntervalSec) * 1000,
+    return startMeterStream(
+      backendUrl,
+      transmissionIntervalSec,
+      () => latestPayloadRef.current,
+      setConnectionStatus,
+      pushLog,
     );
-
-    return () => {
-      disposed = true;
-      window.clearInterval(txTimer);
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-    };
   }, [
     hasConfigured,
     streamingEnabled,
@@ -603,6 +501,7 @@ function MeterSession({
     );
     setTotalEnergyKwh(0);
     setTicks([]);
+    setMinutes([]);
     setAlerts([]);
     setAiAnalysis(null);
     setAiError(null);
@@ -718,6 +617,7 @@ function MeterSession({
     activeCount,
     topContributors,
     ticks,
+    minutes,
     alerts,
     streamingEnabled,
     transmissionIntervalSec,

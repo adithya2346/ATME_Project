@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const BACKEND_PROXY = {
-  "/api": "http://127.0.0.1:8000",
+  "/api": {target:"http://127.0.0.1:8000",ws:true},
   "/buildings": "http://127.0.0.1:8000",
   "/forecast": "http://127.0.0.1:8000",
   "/recommendations": "http://127.0.0.1:8000",

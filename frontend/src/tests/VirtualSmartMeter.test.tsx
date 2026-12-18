@@ -50,7 +50,7 @@ describe("VirtualSmartMeterPage", () => {
     expect(startBtn).toBeEnabled();
 
     fireEvent.click(startBtn);
-    expect(screen.getByText(/Transmitting readings every/i)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for confirmation/i)).toBeInTheDocument();
 
     vi.unstubAllGlobals();
   });

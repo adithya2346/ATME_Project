@@ -1,0 +1,171 @@
+.meter header,
+.meter-actions,
+.socket,
+.delivery,
+.delivery span,
+.electrics,
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.meter header,
+.delivery,
+.electrics {
+  justify-content: space-between;
+}
+.meter > header {
+  margin: 14px 0 20px;
+}
+.meter h1 {
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.8px;
+}
+.meter h2 {
+  font-size: 18px;
+  font-weight: 550;
+}
+.meter .action {
+  margin: 0;
+}
+.meter .action:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+.socket,
+.meter-actions label,
+.delivery,
+.electrics,
+.scope p,
+.waiting {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.socket[data-connected="true"],
+.delivery svg {
+  color: var(--glow);
+}
+.meter-actions select {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  margin-left: 6px;
+}
+.instrument {
+  display: grid;
+  grid-template-columns: minmax(310px, 1fr) minmax(0, 2fr);
+  gap: 16px;
+}
+.instrument .energy-card {
+  display: flex;
+  flex-direction: column;
+}
+.dial {
+  background: radial-gradient(ellipse at 50% 42%, #104436, var(--card) 72%);
+  text-align: center;
+}
+.dial h2 {
+  justify-content: center;
+}
+.scale {
+  position: relative;
+  margin: auto;
+  width: min(100%, 274px);
+  color: var(--glow);
+}
+.scale[data-warn="true"],
+.delivery .lucide-triangle-alert {
+  color: var(--signal);
+}
+.scale div {
+  position: absolute;
+  bottom: 6%;
+  width: 100%;
+}
+.scale strong {
+  display: inline;
+  font-size: clamp(28px, 3vw, 40px);
+  color: var(--foreground);
+}
+.scale small {
+  display: block;
+  color: inherit;
+  font-size: 13px;
+}
+.dial p {
+  margin: 0 0 18px;
+}
+.electrics {
+  padding-top: 16px;
+  margin-top: auto;
+  border-top: 1px solid var(--hairline);
+  font-size: 12px;
+}
+.electrics b {
+  display: block;
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 540;
+  margin-top: 4px;
+}
+.scope header div {
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--background);
+}
+.scope button {
+  min-width: 44px;
+  min-height: 34px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.scope button[aria-pressed="true"] {
+  background: #124636;
+  color: var(--glow);
+}
+.waiting {
+  height: 205px;
+  justify-content: center;
+}
+.delivery {
+  margin: 14px 0 28px;
+  padding: 12px 18px;
+  background: var(--card);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.delivery svg {
+  width: 17px;
+}
+@media (max-width: 1100px) {
+  .instrument {
+    grid-template-columns: 1fr;
+  }
+  .scale {
+    width: 225px;
+  }
+}
+@media (max-width: 640px) {
+  .meter-actions {
+    gap: 8px;
+  }
+  .meter-actions label {
+    width: 100%;
+  }
+  .meter-actions .action {
+    font-size: 12px;
+    padding: 0 10px;
+  }
+  .electrics b {
+    font-size: 13px;
+  }
+  .meter .energy-card {
+    padding: 16px;
+  }
+  .delivery {
+    gap: 5px;
+  }
+}
