@@ -1,4 +1,10 @@
 import type { MyApplianceInventoryItem } from "../features/myAppliances/types";
+import type {
+  EnergyForecastResult,
+  NilmCircuitSummary,
+  EnergyRecommendationResult,
+  EnergySummaryResult,
+} from "./energyAnalysis";
 export type ApplianceStatus = "ON" | "OFF";
 export type SimulationRunState = "running" | "paused" | "stopped";
 export type LoadZone = "normal" | "high" | "overload";
@@ -72,20 +78,41 @@ export interface VirtualMeterAiAnalysis {
   readings_count: number;
   forecasting: {
     model_name: string;
+    model_used?: string;
+    method_used?: string;
+    confidence_level?: "normal" | "degraded" | "low";
     history_hours_observed: number;
+    history_hours_used?: number;
+    seven_day_supported?: boolean;
+    seven_day_note?: string;
     current_power_kw: number;
     predicted_next_hour_kwh: number;
     predicted_24h_total_kwh: number;
+    next_24h_total_kwh?: number;
+    next_7d_total_kwh?: number | null;
+    expected_24h_bill_inr?: number;
+    expected_monthly_kwh?: number;
+    expected_monthly_bill_inr?: number;
     trend: "rising" | "falling" | "steady";
+    trend_delta_pct?: number;
+    peak_period?: EnergyForecastResult["peak_period"];
     points: Array<{ timestamp_utc: string; predicted_kwh: number; method: string }>;
+    hourly_forecast?: EnergyForecastResult["hourly_forecast"];
+    daily_forecast?: EnergyForecastResult["daily_forecast"];
+    historical_vs_forecast?: EnergyForecastResult["historical_vs_forecast"];
   };
   nilm: {
+    eligible?: boolean;
+    status_code?: string;
+    capability_label?: string;
+    provenance_disclosure?: string;
     model_name: string;
     model_version: string;
     points_analyzed: number;
     aggregate_energy_kwh: number;
     disaggregated_energy_kwh: number;
     unallocated_residual_kwh: number;
+    summary_by_circuit?: NilmCircuitSummary[];
     comparison: Array<{
       circuit_code: string;
       display_name: string;
@@ -105,7 +132,11 @@ export interface VirtualMeterAiAnalysis {
     possible_cause: string;
     alerts_count: number;
     recent_alerts: Array<Record<string, unknown>>;
+    recommendation_result?: EnergyRecommendationResult;
+    summary?: EnergySummaryResult;
   };
+  recommendation_result?: EnergyRecommendationResult;
+  summary?: EnergySummaryResult;
 }
 
 export type LiveStepKey = "forecasting" | "nilm" | "anomaly";

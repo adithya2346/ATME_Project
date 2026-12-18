@@ -206,10 +206,20 @@ describe("Phase 6: Energy Intelligence Live Smart Meter Sequential Pipeline", ()
     expect(screen.getByText(/Estimated \(non-measured\)/i)).toBeInTheDocument();
     await waitFor(() => expect(calls).toEqual(["forecasting", "nilm", "anomaly"]));
 
-    // Complete Step 3 -> Anomaly card renders on same page
+    // Complete Step 3 -> Anomaly card + Sections 1 & 2 render at top on same page
     d3.resolve(new Response(JSON.stringify(SAMPLE_STEP3), { status: 200 }));
     expect(await screen.findByText(/03 · Anomaly Detection Result/i)).toBeInTheDocument();
     expect(screen.getByText(/0.1124/)).toBeInTheDocument();
+
+    const sec1 = screen.getByText("Section 1: Personalized AI Energy Recommendations");
+    const sec2 = screen.getByText("Section 2: Final Energy Intelligence Summary");
+    const sec3 = screen.getByText(/Section 3: Submitted Facility & Live Meter Profile/);
+    const sec4 = screen.getByText("Section 4: XGBoost Energy Consumption Forecast");
+    const sec5 = screen.getByText("Section 5: NILM Appliance-Level Circuit Disaggregation");
+    expect(sec1.compareDocumentPosition(sec2) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sec2.compareDocumentPosition(sec3) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sec3.compareDocumentPosition(sec4) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sec4.compareDocumentPosition(sec5) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Mode isolation: switching to CSV Dataset and back preserves Live state
     fireEvent.click(screen.getByRole("button", { name: "CSV Dataset" }));

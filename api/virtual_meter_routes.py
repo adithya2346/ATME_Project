@@ -51,6 +51,10 @@ class VirtualMeterReadingPayload(BaseModel):
 class AnalyzeMeterRequest(BaseModel):
     readings: list[VirtualMeterReadingPayload] | None = None
     building_category: str = Field(default="Residential")
+    tariff_inr_per_kwh: float = Field(default=8.0, ge=0.0, le=1000.0)
+    monthly_budget_inr: float = Field(default=4500.0, ge=0.0, le=10_000_000.0)
+    occupants: int = Field(default=4, ge=1, le=50000)
+    area_sqft: float = Field(default=1400.0, gt=0.0, le=10_000_000.0)
 
 
 @virtual_meter_router.get("/health")
@@ -102,11 +106,13 @@ def reset_virtual_meter_readings() -> dict[str, Any]:
 
 
 def _resolve_readings(store: Any, request: AnalyzeMeterRequest | None) -> list[dict[str, Any]]:
-    """Persist any inline request readings into the bounded store and return full window context."""
+    """Persist new inline readings and prefer the fresh client window whenever >= MIN_LIVE_WINDOW_READINGS."""
     if request and request.readings:
         for item in request.readings:
             store.append(item.model_dump())
         readings = [r.model_dump() for r in request.readings]
+        if len(readings) >= MIN_LIVE_WINDOW_READINGS:
+            return readings
         stored = store.list_readings(limit=3600)
         if len(stored) >= len(readings):
             readings = stored
@@ -126,9 +132,20 @@ async def analyze_virtual_meter(request: AnalyzeMeterRequest | None = None) -> d
     store = get_virtual_meter_store()
     readings = _resolve_readings(store, request)
     cat = request.building_category if request else "Residential"
+    tariff = request.tariff_inr_per_kwh if request else 8.0
+    budget = request.monthly_budget_inr if request else 4500.0
+    occupants = request.occupants if request else 4
+    area_sqft = request.area_sqft if request else 1400.0
     try:
         return await anyio.to_thread.run_sync(
-            lambda: analyze_virtual_meter_readings(readings, building_category=cat)
+            lambda: analyze_virtual_meter_readings(
+                readings,
+                building_category=cat,
+                tariff_inr_per_kwh=tariff,
+                monthly_budget_inr=budget,
+                occupants=occupants,
+                area_sqft=area_sqft,
+            )
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
@@ -149,9 +166,21 @@ async def analyze_virtual_meter_single_step(
     store = get_virtual_meter_store()
     readings = _resolve_readings(store, request)
     cat = request.building_category if request else "Residential"
+    tariff = request.tariff_inr_per_kwh if request else 8.0
+    budget = request.monthly_budget_inr if request else 4500.0
+    occupants = request.occupants if request else 4
+    area_sqft = request.area_sqft if request else 1400.0
     try:
         return await anyio.to_thread.run_sync(
-            lambda: analyze_virtual_meter_step(readings, step=step, building_category=cat)
+            lambda: analyze_virtual_meter_step(
+                readings,
+                step=step,
+                building_category=cat,
+                tariff_inr_per_kwh=tariff,
+                monthly_budget_inr=budget,
+                occupants=occupants,
+                area_sqft=area_sqft,
+            )
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
