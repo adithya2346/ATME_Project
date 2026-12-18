@@ -15,7 +15,7 @@ import threading
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -27,6 +27,7 @@ from universal.forecasting import UniversalForecaster
 
 VIRTUAL_METER_LOG_PATH = REPO_ROOT / "runtime" / "virtual_smart_meter_readings.jsonl"
 MAX_MEMORY_READINGS = 3600  # 1 hour at 1-second resolution
+MIN_LIVE_WINDOW_READINGS = 10  # Minimum trailing window required for sequential live step runs
 
 
 class VirtualMeterStore:
@@ -99,12 +100,8 @@ def _map_appliance_to_circuit(name: str) -> str:
     return "other"
 
 
-def analyze_virtual_meter_readings(
-    readings: list[dict[str, Any]],
-    *,
-    building_category: str = "Residential",
-) -> dict[str, Any]:
-    """Run all three existing AI models on incoming `virtual_smart_meter` readings."""
+def _prepare_virtual_meter_dataframe(readings: list[dict[str, Any]]) -> pd.DataFrame:
+    """Validate and sort incoming `virtual_smart_meter` telemetry into a UTC DataFrame."""
     if not readings:
         raise ValueError("No virtual smart meter readings available for AI analysis.")
 
@@ -113,18 +110,22 @@ def analyze_virtual_meter_readings(
     df = df.dropna(subset=["ts"]).sort_values("ts").reset_index(drop=True)
     if df.empty:
         raise ValueError("No valid timestamps in virtual smart meter readings.")
+    return df
 
+
+def run_virtual_meter_forecasting(
+    df: pd.DataFrame,
+    *,
+    building_category: str = "Residential",
+) -> dict[str, Any]:
+    """Run Model 1 (XGBoost / cold-start diurnal prior) on prepared virtual meter telemetry."""
     latest = df.iloc[-1]
     latest_power_w = float(latest["total_power_w"])
-    latest_ts = df["ts"].iloc[-1]
 
-    # ------------------------------------------------------------------
-    # MODEL 1: XGBoost Energy Consumption Forecasting
-    # ------------------------------------------------------------------
-    # Aggregate incoming 1s power into hourly kWh buckets.
-    df["hour_utc"] = df["ts"].dt.floor("h")
+    work = df.copy()
+    work["hour_utc"] = work["ts"].dt.floor("h")
     hourly = (
-        df.groupby("hour_utc", as_index=False)
+        work.groupby("hour_utc", as_index=False)
         .agg(mean_power_w=("total_power_w", "mean"), count=("total_power_w", "count"))
         .sort_values("hour_utc")
     )
@@ -176,7 +177,7 @@ def analyze_virtual_meter_readings(
     else:
         trend = "steady"
 
-    forecast_section = {
+    return {
         "model_name": fc_mode,
         "history_hours_observed": int(len(hourly)),
         "current_power_kw": round(current_kwh_rate, 4),
@@ -193,13 +194,20 @@ def analyze_virtual_meter_readings(
         ],
     }
 
-    # ------------------------------------------------------------------
-    # MODEL 2: NILM / Appliance Analysis (ZERO ground-truth leakage!)
-    # ------------------------------------------------------------------
-    # Aggregate to 1-minute aggregate_w only; never pass simulator appliance states into NILM!
-    df["min_utc"] = df["ts"].dt.floor("min")
+
+def run_virtual_meter_nilm(
+    df: pd.DataFrame,
+    *,
+    building_category: str = "Residential",
+) -> dict[str, Any]:
+    """Run Model 2 (NILM Disaggregation) on aggregate virtual meter power with zero simulator label leakage."""
+    latest = df.iloc[-1]
+    latest_power_w = float(latest["total_power_w"])
+
+    work = df.copy()
+    work["min_utc"] = work["ts"].dt.floor("min")
     min_agg = (
-        df.groupby("min_utc", as_index=False)
+        work.groupby("min_utc", as_index=False)
         .agg(value=("total_power_w", "mean"))
         .sort_values("min_utc")
     )
@@ -257,7 +265,7 @@ def analyze_virtual_meter_readings(
             }
         )
 
-    nilm_section = {
+    return {
         "model_name": nilm_out["model_name"],
         "model_version": nilm_out["model_version"],
         "points_analyzed": nilm_out["points_analyzed"],
@@ -267,11 +275,13 @@ def analyze_virtual_meter_readings(
         "comparison": nilm_comparison,
     }
 
-    # ------------------------------------------------------------------
-    # MODEL 3: Anomaly Detection (separate from deterministic Overload!)
-    # ------------------------------------------------------------------
-    # Build pseudo-hourly/sub-interval series for detect_anomalies + direct robust spike scoring
-    # Note: we do NOT mark overload=true as an anomaly automatically.
+
+def run_virtual_meter_anomaly(df: pd.DataFrame) -> dict[str, Any]:
+    """Run Model 3 (Anomaly Detection) independently of deterministic static capacity overload."""
+    latest = df.iloc[-1]
+    latest_power_w = float(latest["total_power_w"])
+    latest_ts = df["ts"].iloc[-1]
+
     series_df = pd.DataFrame(
         {
             "timestamp_utc": df["ts"].dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -289,7 +299,7 @@ def analyze_virtual_meter_readings(
 
     # Compute continuous statistical anomaly score for the latest reading relative to trailing baseline
     powers = df["total_power_w"].astype(float).to_numpy()
-    if len(powers) >= 10:
+    if len(powers) >= MIN_LIVE_WINDOW_READINGS:
         med = float(np.median(powers[:-1]))
         mad = max(float(np.median(np.abs(powers[:-1] - med))), 25.0)
         robust_z = max(0.0, 0.6745 * (latest_power_w - med) / mad)
@@ -310,7 +320,7 @@ def analyze_virtual_meter_readings(
                 f"robust Z={robust_z:.2f}) detected independently of static capacity limits."
             )
 
-    anomaly_section = {
+    return {
         "status": "anomaly_detected" if is_ml_anomaly else "normal",
         "anomaly_detected": bool(is_ml_anomaly),
         "anomaly_score": anomaly_score,
@@ -319,6 +329,53 @@ def analyze_virtual_meter_readings(
         "alerts_count": len(ml_alerts),
         "recent_alerts": ml_alerts[-5:],
     }
+
+
+def analyze_virtual_meter_step(
+    readings: list[dict[str, Any]],
+    *,
+    step: Literal["forecasting", "nilm", "anomaly"],
+    building_category: str = "Residential",
+    min_window: int = MIN_LIVE_WINDOW_READINGS,
+) -> dict[str, Any]:
+    """Run a single stage of the sequential live AI pipeline with minimum window validation."""
+    df = _prepare_virtual_meter_dataframe(readings)
+    if len(df) < min_window:
+        raise ValueError(
+            f"Minimum window of {min_window} live readings required before running {step} "
+            f"(received {len(df)})."
+        )
+
+    if step == "forecasting":
+        step_result = run_virtual_meter_forecasting(df, building_category=building_category)
+    elif step == "nilm":
+        step_result = run_virtual_meter_nilm(df, building_category=building_category)
+    elif step == "anomaly":
+        step_result = run_virtual_meter_anomaly(df)
+    else:
+        raise ValueError(f"Unsupported pipeline step: {step}")
+
+    return {
+        "step": step,
+        "source": "virtual_smart_meter",
+        "readings_count": int(len(df)),
+        "window_start_utc": df["ts"].iloc[0].isoformat().replace("+00:00", "Z"),
+        "window_end_utc": df["ts"].iloc[-1].isoformat().replace("+00:00", "Z"),
+        "completed_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "result": step_result,
+    }
+
+
+def analyze_virtual_meter_readings(
+    readings: list[dict[str, Any]],
+    *,
+    building_category: str = "Residential",
+) -> dict[str, Any]:
+    """Run all three existing AI models on incoming `virtual_smart_meter` readings."""
+    df = _prepare_virtual_meter_dataframe(readings)
+    forecast_section = run_virtual_meter_forecasting(df, building_category=building_category)
+    nilm_section = run_virtual_meter_nilm(df, building_category=building_category)
+    anomaly_section = run_virtual_meter_anomaly(df)
 
     return {
         "analyzed_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),

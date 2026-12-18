@@ -107,3 +107,41 @@ export interface VirtualMeterAiAnalysis {
     recent_alerts: Array<Record<string, unknown>>;
   };
 }
+
+export type LiveStepKey = "forecasting" | "nilm" | "anomaly";
+
+export type SequentialStepStatus = "waiting" | "running" | "completed" | "failed";
+
+export interface LiveStepState {
+  status: SequentialStepStatus;
+  lastUpdatedUtc: string | null;
+  readingsCount: number | null;
+  windowStartUtc: string | null;
+  windowEndUtc: string | null;
+  error: string | null;
+}
+
+export type LiveSequentialSteps = Record<LiveStepKey, LiveStepState>;
+
+export interface LiveStepApiResponse<K extends LiveStepKey = LiveStepKey> {
+  step: K;
+  source: string;
+  readings_count: number;
+  window_start_utc: string;
+  window_end_utc: string;
+  completed_at_utc: string;
+  result: K extends "forecasting"
+    ? VirtualMeterAiAnalysis["forecasting"]
+    : K extends "nilm"
+      ? VirtualMeterAiAnalysis["nilm"]
+      : VirtualMeterAiAnalysis["anomaly_detection"];
+}
+
+export interface LiveHealthResponse {
+  status: string;
+  source: string;
+  stored_readings: number;
+  min_window_readings?: number;
+  latest_timestamp: string | null;
+  websocket_supported: boolean;
+}

@@ -112,16 +112,20 @@ export const RechartsEnergyChart: React.FC<{
   let peakForecast: { t: string; val: number } | null = null;
   let forecastStart: string | null = null;
   let lastActual: string | null = null;
+  let maxSeriesVal = 0;
   for (const pt of data) {
     if (pt.actual !== undefined && pt.actual !== null && Number.isFinite(pt.actual)) {
       lastActual = pt.t;
+      if (pt.actual > maxSeriesVal) maxSeriesVal = pt.actual;
       if (!peakActual || pt.actual > peakActual.val) peakActual = { t: pt.t, val: pt.actual };
     }
     if (pt.forecast !== undefined && pt.forecast !== null && Number.isFinite(pt.forecast)) {
       if (!forecastStart) forecastStart = pt.t;
+      if (pt.forecast > maxSeriesVal) maxSeriesVal = pt.forecast;
       if (!peakForecast || pt.forecast > peakForecast.val) peakForecast = { t: pt.t, val: pt.forecast };
     }
   }
+  const yTickDigits = maxSeriesVal > 0 && maxSeriesVal < 2 ? 2 : maxSeriesVal < 10 ? 1 : 0;
   const lastStamp = data[data.length - 1]?.t ?? null;
   const showForecastZone = Boolean(lastActual && forecastStart && lastStamp && forecastStart !== lastStamp);
 
@@ -200,12 +204,12 @@ export const RechartsEnergyChart: React.FC<{
               tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
             />
             <YAxis
-              width={64}
+              width={68}
               tickLine={false}
               axisLine={false}
               tickCount={5}
               unit={` ${unit}`}
-              tickFormatter={(v: number) => `${v.toFixed(0)}`}
+              tickFormatter={(v: number) => v.toFixed(yTickDigits)}
               tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
             />
             <Tooltip

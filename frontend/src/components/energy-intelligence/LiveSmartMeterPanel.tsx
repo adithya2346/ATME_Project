@@ -1,51 +1,107 @@
-import { Activity, AlertTriangle, CheckCircle2, Loader2, Play, Radio, RefreshCw } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Play,
+  Radio,
+  RefreshCw,
+  Square,
+} from "lucide-react";
 import { Eyebrow, StatusBadge } from "../EnergixBrand";
+import { EmptyState, KpiCard } from "../ui/Primitives";
+import { RechartsEnergyChart } from "../RechartsEnergyChart";
 import { useVirtualMeter } from "../../context/VirtualMeterContext";
-import type { VirtualMeterAiAnalysis } from "../../types/virtualMeter";
+import {
+  AUTO_CADENCE_SECONDS,
+  STEP_TIMEOUT_MS,
+  type LivePipelineResults,
+} from "../../hooks/useLiveAiPipeline";
+import type { LiveSequentialSteps, SequentialStepStatus } from "../../types/virtualMeter";
 
-export type SequentialStepStatus = "waiting" | "running" | "completed" | "failed";
+type LiveBuildingCategory = "Residential" | "Commercial" | "Office" | "Industrial";
 
-export interface LiveSequentialSteps {
-  forecasting: { status: SequentialStepStatus; error: string | null };
-  nilm: { status: SequentialStepStatus; error: string | null };
-  anomaly: { status: SequentialStepStatus; error: string | null };
+function formatUtcTimestamp(iso: string | null): string {
+  if (!iso) return "—";
+  if (iso.length >= 19) {
+    return `${iso.slice(11, 19)} UTC`;
+  }
+  return iso;
 }
 
 function StepRow({
   index,
   title,
+  subtitle,
   status,
+  lastUpdatedUtc,
+  readingsCount,
   error,
 }: {
   index: string;
   title: string;
+  subtitle: string;
   status: SequentialStepStatus;
+  lastUpdatedUtc: string | null;
+  readingsCount: number | null;
   error: string | null;
 }) {
+  const borderCls =
+    status === "completed"
+      ? "border-glow/40 bg-glow/5"
+      : status === "running"
+        ? "border-forecast/50 bg-forecast/10"
+        : status === "failed"
+          ? "border-signal/50 bg-signal/10"
+          : "border-hairline bg-background/50";
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-background/50 px-4 py-3 text-xs">
-      <div className="flex items-center gap-3">
-        <span className="font-mono text-[11px] text-muted-foreground">{index}.</span>
-        <span className="font-medium tracking-tight text-foreground">{title}</span>
+    <div className={`rounded-2xl border px-4 py-3 text-xs transition ${borderCls}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2.5">
+            <span className="font-mono text-[11px] text-muted-foreground">{index}.</span>
+            <span className="font-medium tracking-tight text-foreground">{title}</span>
+          </div>
+          <p className="mt-0.5 pl-6 text-[11px] text-muted-foreground">{subtitle}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+          {lastUpdatedUtc && (
+            <span className="text-muted-foreground">
+              Updated {formatUtcTimestamp(lastUpdatedUtc)}
+              {readingsCount !== null ? ` · ${readingsCount} pts` : ""}
+            </span>
+          )}
+          {status === "waiting" && (
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <Clock className="size-3.5" aria-hidden="true" /> Waiting for data
+            </span>
+          )}
+          {status === "running" && (
+            <span className="inline-flex items-center gap-1.5 text-forecast">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Running...
+            </span>
+          )}
+          {status === "completed" && (
+            <span className="inline-flex items-center gap-1.5 text-glow">
+              <CheckCircle2 className="size-3.5" aria-hidden="true" /> Completed
+            </span>
+          )}
+          {status === "failed" && (
+            <span className="inline-flex items-center gap-1.5 text-signal">
+              <AlertTriangle className="size-3.5" aria-hidden="true" /> Failed
+            </span>
+          )}
+        </div>
       </div>
-      <div className="flex items-center gap-2 font-mono text-[11px]">
-        {status === "waiting" && <span className="text-muted-foreground">Waiting...</span>}
-        {status === "running" && (
-          <span className="inline-flex items-center gap-1.5 text-glow">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Running...
-          </span>
-        )}
-        {status === "completed" && (
-          <span className="inline-flex items-center gap-1 text-glow">
-            <CheckCircle2 className="size-3.5" aria-hidden="true" /> Completed ✓
-          </span>
-        )}
-        {status === "failed" && (
-          <span className="inline-flex items-center gap-1 text-destructive">
-            <AlertTriangle className="size-3.5" aria-hidden="true" /> Failed{error ? `: ${error}` : ""}
-          </span>
-        )}
-      </div>
+
+      {status === "failed" && error && (
+        <p className="mt-2 pl-6 text-[11px] text-signal">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -54,14 +110,32 @@ export function LiveSmartMeterPanel({
   steps,
   running,
   error,
-  result,
+  notice,
+  results,
+  buildingCategory,
+  onBuildingCategoryChange,
+  autoCadenceEnabled,
+  onAutoCadenceChange,
+  effectiveWindowCount,
+  minWindowReadings,
+  windowReady,
   onRunAnalysis,
+  onCancelAnalysis,
 }: {
   steps: LiveSequentialSteps;
   running: boolean;
   error: string | null;
-  result: VirtualMeterAiAnalysis | null;
+  notice: string | null;
+  results: LivePipelineResults;
+  buildingCategory: LiveBuildingCategory;
+  onBuildingCategoryChange: (cat: LiveBuildingCategory) => void;
+  autoCadenceEnabled: boolean;
+  onAutoCadenceChange: (enabled: boolean) => void;
+  effectiveWindowCount: number;
+  minWindowReadings: number;
+  windowReady: boolean;
   onRunAnalysis: () => void;
+  onCancelAnalysis: () => void;
 }) {
   const {
     meterId,
@@ -76,8 +150,8 @@ export function LiveSmartMeterPanel({
     startSimulation,
   } = useVirtualMeter();
 
-  const latestTimestamp = transmissionLogs[0]?.timestamp ?? new Date().toISOString();
-  const hasReadings = appliances.some((a) => a.status === "ON") || transmissionLogs.length > 0;
+  const latestTimestamp = transmissionLogs[0]?.timestamp ?? null;
+  const hasReadings = appliances.some((a) => a.status === "ON") || transmissionLogs.length > 0 || effectiveWindowCount > 0;
 
   const connTone =
     connectionStatus === "connected" ? "glow" : connectionStatus === "error" ? "danger" : "signal";
@@ -85,25 +159,35 @@ export function LiveSmartMeterPanel({
     connectionStatus === "connected"
       ? "Connected"
       : connectionStatus === "connecting"
-      ? "Connecting..."
-      : connectionStatus === "error"
-      ? "Disconnected (Error)"
-      : "Disconnected";
+        ? "Connecting..."
+        : connectionStatus === "error"
+          ? "Disconnected (Error)"
+          : "Disconnected";
+
+  const forecastChartPoints = (results.forecasting?.points ?? []).map((pt) => ({
+    t: pt.timestamp_utc,
+    actual: null,
+    forecast: pt.predicted_kwh,
+  }));
 
   return (
     <div className="space-y-6">
       <section className="glass-panel rounded-3xl p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Eyebrow>Source: Virtual Smart Meter · {meterId}</Eyebrow>
               <StatusBadge tone={connTone} label={`WebSocket: ${connLabel}`} />
+              <StatusBadge
+                tone={windowReady ? "glow" : "signal"}
+                label={`Window: ${effectiveWindowCount} / ${minWindowReadings} pts`}
+              />
             </div>
-            <h2 className="mt-1.5 text-lg font-medium tracking-tight text-foreground">
-              Live Smart Meter Stream
+            <h2 className="text-lg font-medium tracking-tight text-foreground">
+              Live Smart Meter Sequential AI
             </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Reads live appliance telemetry over <code className="font-mono">/api/v1/virtual-meter/ws</code> with <code className="font-mono">I = P / V</code>.
+            <p className="text-xs text-muted-foreground max-w-2xl">
+              Streams live telemetry over <code className="font-mono">/api/v1/virtual-meter/ws</code> (<code className="font-mono">I = P / V</code>) and executes Forecasting → NILM → Anomaly sequentially over the buffered window.
             </p>
           </div>
 
@@ -112,54 +196,101 @@ export function LiveSmartMeterPanel({
               <button
                 type="button"
                 onClick={startSimulation}
-                className="glass-pill inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs text-foreground hover:border-glow/40"
+                className="glass-pill inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs text-foreground hover:border-glow/40"
               >
-                <Radio className="size-3.5 text-glow" /> Connect &amp; Stream
+                <Radio className="size-3.5 text-glow" aria-hidden="true" /> Connect &amp; Stream
               </button>
             )}
+
+            {running ? (
+              <button
+                type="button"
+                onClick={onCancelAnalysis}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-signal/50 bg-signal/15 px-4 text-xs font-semibold text-signal hover:bg-signal/20"
+              >
+                <Square className="size-3.5" aria-hidden="true" /> Cancel Run
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onRunAnalysis}
+                disabled={!windowReady}
+                aria-disabled={!windowReady}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-glow px-5 text-xs font-semibold text-black hover:opacity-95 disabled:opacity-40"
+              >
+                <Play className="size-3.5" aria-hidden="true" /> RUN AI ANALYSIS
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Live Mode Contract & Controls (strictly isolated from CSV form) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-background/60 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-4 text-muted-foreground">
+            <span>
+              Min window: <strong className="font-mono text-foreground">{minWindowReadings} readings</strong>
+            </span>
+            <span>
+              Timeout: <strong className="font-mono text-foreground">{STEP_TIMEOUT_MS / 1000}s / step</strong>
+            </span>
+            <span>
+              Failure policy: <strong className="text-foreground">Stop &amp; keep completed steps</strong>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-muted-foreground">
+              <span>Domain</span>
+              <select
+                aria-label="Live meter building domain"
+                value={buildingCategory}
+                onChange={(e) => onBuildingCategoryChange(e.target.value as LiveBuildingCategory)}
+                disabled={running}
+                className="rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-foreground"
+              >
+                <option value="Residential">Residential</option>
+                <option value="Apartment" disabled hidden>Apartment</option>
+                <option value="Office">Office</option>
+                <option value="Commercial">Commercial</option>
+                <option value="Industrial">Industrial</option>
+              </select>
+            </label>
+
             <button
               type="button"
-              onClick={onRunAnalysis}
-              disabled={running}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-glow px-5 text-xs font-semibold text-black hover:opacity-95 disabled:opacity-40"
+              role="switch"
+              aria-checked={autoCadenceEnabled}
+              onClick={() => onAutoCadenceChange(!autoCadenceEnabled)}
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition ${
+                autoCadenceEnabled
+                  ? "border-glow/50 bg-glow/15 text-glow"
+                  : "border-hairline bg-surface/60 text-muted-foreground hover:text-foreground"
+              }`}
             >
-              {running ? (
-                <>
-                  <RefreshCw className="size-3.5 animate-spin" /> Running Sequential AI…
-                </>
-              ) : (
-                <>
-                  <Play className="size-3.5" /> RUN AI ANALYSIS
-                </>
-              )}
+              <RefreshCw className={`size-3 ${autoCadenceEnabled ? "text-glow" : ""}`} aria-hidden="true" />
+              Auto-run every {AUTO_CADENCE_SECONDS}s: {autoCadenceEnabled ? "On" : "Off"}
             </button>
           </div>
         </div>
 
+        {!windowReady && (
+          <div role="status" className="rounded-2xl border border-signal/40 bg-signal/10 px-4 py-3 text-xs text-signal">
+            Waiting for minimum live window: buffered{" "}
+            <span className="font-mono font-semibold">{effectiveWindowCount}</span> of{" "}
+            <span className="font-mono font-semibold">{minWindowReadings}</span> required readings. Start streaming in Virtual Smart Meter or click Connect &amp; Stream.
+          </div>
+        )}
+
         {/* Summary Metrics */}
-        <div className="grid gap-4 sm:grid-cols-4 border-y border-hairline py-4">
-          <div>
-            <Eyebrow>Total Power</Eyebrow>
-            <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-foreground">{totalPowerW} W</p>
-          </div>
-          <div>
-            <Eyebrow>Total Current (I = P / V)</Eyebrow>
-            <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-foreground">{current.toFixed(2)} A</p>
-          </div>
-          <div>
-            <Eyebrow>Voltage</Eyebrow>
-            <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-foreground">{voltage.toFixed(1)} V</p>
-          </div>
-          <div>
-            <Eyebrow>Active Appliances</Eyebrow>
-            <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-foreground">
-              {activeCount} / {appliances.length}
-            </p>
-          </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard label="Total Active Power" value={`${totalPowerW}`} unit="W" tone="glow" />
+          <KpiCard label="Line Current (I = P / V)" value={current.toFixed(2)} unit="A" />
+          <KpiCard label="Line Voltage" value={voltage.toFixed(1)} unit="V" />
+          <KpiCard label="Active Appliances" value={`${activeCount} / ${appliances.length}`} />
         </div>
 
         {/* Live Incoming Appliance Data Table */}
-        {hasReadings ? (
+        {hasReadings && appliances.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -170,7 +301,7 @@ export function LiveSmartMeterPanel({
                   <th className="py-2 pr-3 text-right">Power (W)</th>
                   <th className="py-2 pr-3 text-right">Current (A)</th>
                   <th className="py-2 pr-3 text-right">Voltage (V)</th>
-                  <th className="py-2 text-right">Timestamp</th>
+                  <th className="py-2 text-right">Last Ack</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -195,110 +326,215 @@ export function LiveSmartMeterPanel({
                       <td className="py-2 pr-3 text-right font-mono tabular-nums">{pW} W</td>
                       <td className="py-2 pr-3 text-right font-mono tabular-nums">{amps.toFixed(2)} A</td>
                       <td className="py-2 pr-3 text-right font-mono tabular-nums">{voltage.toFixed(1)} V</td>
-                      <td className="py-2 text-right font-mono text-muted-foreground">{latestTimestamp.slice(11, 19)} UTC</td>
+                      <td className="py-2 text-right font-mono text-muted-foreground">
+                        {formatUtcTimestamp(latestTimestamp)}
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-hairline p-6 text-center text-xs text-muted-foreground">
-            No live smart meter readings received yet. Start streaming in Virtual Smart Meter or click Connect &amp; Stream.
+        ) : hasReadings ? (
+          <div className="rounded-2xl border border-hairline bg-background/50 px-4 py-3 text-xs text-muted-foreground">
+            Reading aggregate telemetry from the buffered server window ({effectiveWindowCount} points). Configure household appliances in My Appliances to track per-device wattage locally.
           </div>
+        ) : (
+          <EmptyState
+            title="No live smart meter readings buffered yet"
+            description="Start the simulator to accumulate at least 10 readings before running sequential Forecasting, NILM, and Anomaly detection."
+            action={
+              runState !== "running" ? (
+                <button
+                  type="button"
+                  onClick={startSimulation}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-glow px-4 py-2 text-xs font-semibold text-black"
+                >
+                  <Radio className="size-3.5" aria-hidden="true" /> Connect &amp; Stream
+                </button>
+              ) : undefined
+            }
+          />
         )}
       </section>
 
-      {/* Sequential Execution Sequence: MODEL 1 -> MODEL 2 -> MODEL 3 */}
-      <section className="glass-panel rounded-3xl p-6 space-y-3">
-        <div className="flex items-center justify-between">
+      {/* Sequential Execution Pipeline: MODEL 1 -> MODEL 2 -> MODEL 3 */}
+      <section className="glass-panel rounded-3xl p-6 space-y-3" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Activity className="size-4 text-glow" />
-            <h3 className="text-sm font-medium text-foreground">Sequential AI Pipeline (Model 1 → Model 2 → Model 3)</h3>
+            <Activity className="size-4 text-glow" aria-hidden="true" />
+            <h3 className="text-sm font-medium text-foreground">
+              Sequential AI Pipeline (Forecasting → NILM → Anomaly)
+            </h3>
           </div>
           <Eyebrow>Virtual Smart Meter Source</Eyebrow>
         </div>
-        <StepRow index="01" title="ENERGY FORECASTING" status={steps.forecasting.status} error={steps.forecasting.error} />
-        <StepRow index="02" title="NILM APPLIANCE DETECTION" status={steps.nilm.status} error={steps.nilm.error} />
-        <StepRow index="03" title="ANOMALY DETECTION" status={steps.anomaly.status} error={steps.anomaly.error} />
+
+        <StepRow
+          index="01"
+          title="ENERGY FORECASTING"
+          subtitle="Next 24h consumption forecast via XGBoost / cold-start diurnal prior"
+          status={steps.forecasting.status}
+          lastUpdatedUtc={steps.forecasting.lastUpdatedUtc}
+          readingsCount={steps.forecasting.readingsCount}
+          error={steps.forecasting.error}
+        />
+        <StepRow
+          index="02"
+          title="NILM APPLIANCE DETECTION"
+          subtitle="Estimated circuit loads from aggregate power only (zero simulator leakage)"
+          status={steps.nilm.status}
+          lastUpdatedUtc={steps.nilm.lastUpdatedUtc}
+          readingsCount={steps.nilm.readingsCount}
+          error={steps.nilm.error}
+        />
+        <StepRow
+          index="03"
+          title="ANOMALY DETECTION"
+          subtitle="Trailing statistical baseline & outlier deviation independent of capacity limit"
+          status={steps.anomaly.status}
+          lastUpdatedUtc={steps.anomaly.lastUpdatedUtc}
+          readingsCount={steps.anomaly.readingsCount}
+          error={steps.anomaly.error}
+        />
+
+        {notice && (
+          <div role="status" className="rounded-2xl border border-hairline bg-surface/60 px-4 py-3 text-xs text-muted-foreground">
+            {notice}
+          </div>
+        )}
 
         {error && (
-          <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/15 px-4 py-3 text-xs text-destructive">
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-signal/40 bg-signal/15 px-4 py-3 text-xs text-signal">
             <span>{error}</span>
             <button
               type="button"
               onClick={onRunAnalysis}
-              className="rounded-full border border-destructive/40 bg-background px-3 py-1 text-foreground hover:border-glow/40"
+              disabled={!windowReady || running}
+              className="rounded-full border border-signal/40 bg-background px-3 py-1.5 text-foreground hover:border-glow/40 disabled:opacity-40"
             >
-              Retry
+              Retry Pipeline
             </button>
           </div>
         )}
       </section>
 
-      {/* Unified Results on Same Page */}
-      {result && (
-        <section className="grid gap-5 lg:grid-cols-3">
-          <div className="glass-panel rounded-3xl p-5 space-y-2">
-            <Eyebrow>01 · Energy Forecasting (XGBoost)</Eyebrow>
-            <p className="text-xs text-muted-foreground">Model: {result.forecasting.model_name}</p>
-            <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
-              <div>
-                <span className="text-muted-foreground">Current Load</span>
-                <p className="font-mono text-base font-semibold">{result.forecasting.current_power_kw.toFixed(3)} kW</p>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Next Hour</span>
-                <p className="font-mono text-base font-semibold text-glow">{result.forecasting.predicted_next_hour_kwh.toFixed(3)} kWh</p>
-              </div>
-              <div>
-                <span className="text-muted-foreground">24h Total</span>
-                <p className="font-mono text-base font-semibold">{result.forecasting.predicted_24h_total_kwh.toFixed(2)} kWh</p>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Trend</span>
-                <p className="font-mono text-base font-semibold uppercase">{result.forecasting.trend}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="glass-panel rounded-3xl p-5 space-y-2">
-            <Eyebrow>02 · NILM Appliance Detection</Eyebrow>
-            <p className="text-[11px] text-muted-foreground">
-              Analyzed aggregate power only (zero simulator label leakage).
-            </p>
-            <div className="space-y-2 pt-1">
-              {result.nilm.comparison.map((c) => (
-                <div key={c.circuit_code} className="rounded-xl border border-hairline px-3 py-2 text-xs">
-                  <div className="flex justify-between font-medium">
-                    <span>{c.display_name}</span>
-                    <span className="font-mono text-[10px] text-glow">{c.ai_predicted_state}</span>
-                  </div>
-                  <div className="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground">
-                    <span>AI Est: {c.ai_predicted_power_w} W</span>
-                    <span>Sim Truth: {c.simulator_actual_power_w} W</span>
-                  </div>
+      {/* Progressive Step Results (each card renders as soon as its step finishes) */}
+      {(results.forecasting || results.nilm || results.anomaly_detection) && (
+        <section className="space-y-5">
+          {results.forecasting && (
+            <div className="glass-panel rounded-3xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Eyebrow>01 · Energy Forecasting Result</Eyebrow>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Model: <span className="font-mono text-foreground">{results.forecasting.model_name}</span> · Observed hours:{" "}
+                    <span className="font-mono text-foreground">{results.forecasting.history_hours_observed}h</span>
+                    {steps.forecasting.lastUpdatedUtc ? ` · Updated ${formatUtcTimestamp(steps.forecasting.lastUpdatedUtc)}` : ""}
+                  </p>
                 </div>
-              ))}
-            </div>
-          </div>
+                <StatusBadge tone="forecast" label={`Trend: ${results.forecasting.trend.toUpperCase()}`} />
+              </div>
 
-          <div className="glass-panel rounded-3xl p-5 space-y-2">
-            <Eyebrow>03 · Anomaly Detection</Eyebrow>
-            <p className="text-base font-semibold text-foreground">
-              {result.anomaly_detection.anomaly_detected ? "Anomalous Readings Detected" : "Normal Consumption"}
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span className="text-muted-foreground">Anomaly Score</span>
-                <p className="font-mono text-base font-semibold">{result.anomaly_detection.anomaly_score.toFixed(4)}</p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <KpiCard label="Current Load" value={results.forecasting.current_power_kw.toFixed(3)} unit="kW" />
+                <KpiCard
+                  label="Predicted Next Hour"
+                  value={results.forecasting.predicted_next_hour_kwh.toFixed(3)}
+                  unit="kWh"
+                  tone="forecast"
+                />
+                <KpiCard
+                  label="Projected 24h Total"
+                  value={results.forecasting.predicted_24h_total_kwh.toFixed(2)}
+                  unit="kWh"
+                  tone="glow"
+                />
               </div>
-              <div>
-                <span className="text-muted-foreground">Timestamp</span>
-                <p className="font-mono text-xs">{result.anomaly_detection.timestamp.slice(11, 19)} UTC</p>
-              </div>
+
+              {forecastChartPoints.length > 0 && (
+                <RechartsEnergyChart
+                  data={forecastChartPoints}
+                  unit="kWh"
+                  height={240}
+                  title="Live Stream 24-Hour Predicted Consumption Curve"
+                  downloadFilename="live-smart-meter-24h-forecast.csv"
+                />
+              )}
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">{result.anomaly_detection.possible_cause}</p>
+          )}
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            {results.nilm && (
+              <div className="glass-panel rounded-3xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <Eyebrow>02 · NILM Appliance Disaggregation</Eyebrow>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {results.nilm.model_name} ({results.nilm.model_version}) · Aggregate-only input
+                    </p>
+                  </div>
+                  <StatusBadge tone="signal" label="Estimated (non-measured)" />
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 text-xs">
+                  <KpiCard label="Aggregate" value={results.nilm.aggregate_energy_kwh.toFixed(3)} unit="kWh" />
+                  <KpiCard label="Est. Circuits" value={results.nilm.disaggregated_energy_kwh.toFixed(3)} unit="kWh" tone="glow" />
+                  <KpiCard label="Residual" value={results.nilm.unallocated_residual_kwh.toFixed(3)} unit="kWh" />
+                </div>
+
+                <div className="space-y-2">
+                  {results.nilm.comparison.map((c) => (
+                    <div key={c.circuit_code} className="rounded-2xl border border-hairline bg-background/50 px-3.5 py-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                        <span className="text-foreground">{c.display_name}</span>
+                        <span className="font-mono text-[11px] text-glow">
+                          AI Est: {c.ai_predicted_state} · {c.ai_predicted_power_w} W
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap justify-between gap-2 font-mono text-[11px] text-muted-foreground">
+                        <span>Simulator Ref ({c.simulator_actual_state}): {c.simulator_actual_power_w} W</span>
+                        <span>is_measured: {String(c.is_measured)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {results.anomaly_detection && (
+              <div className="glass-panel rounded-3xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <Eyebrow>03 · Anomaly Detection Result</Eyebrow>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Timestamp: <span className="font-mono text-foreground">{formatUtcTimestamp(results.anomaly_detection.timestamp)}</span>
+                    </p>
+                  </div>
+                  <StatusBadge
+                    tone={results.anomaly_detection.anomaly_detected ? "danger" : "glow"}
+                    label={results.anomaly_detection.anomaly_detected ? "Anomaly Detected" : "Normal"}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <KpiCard
+                    label="Anomaly Score"
+                    value={results.anomaly_detection.anomaly_score.toFixed(4)}
+                    tone={results.anomaly_detection.anomaly_detected ? "signal" : "glow"}
+                  />
+                  <KpiCard
+                    label="Model Alerts"
+                    value={`${results.anomaly_detection.alerts_count}`}
+                    unit="events"
+                  />
+                </div>
+
+                <p className="rounded-2xl border border-hairline bg-background/50 p-3.5 text-xs leading-relaxed text-muted-foreground">
+                  {results.anomaly_detection.possible_cause}
+                </p>
+              </div>
+            )}
           </div>
         </section>
       )}

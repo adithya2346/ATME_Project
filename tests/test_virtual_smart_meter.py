@@ -104,3 +104,49 @@ def test_virtual_meter_websocket_stream_and_three_ai_models() -> None:
     # 3. Anomaly Detection (separate from overload: 3450W < 4000W capacity, yet anomalous spike!)
     assert body["anomaly_detection"]["anomaly_detected"] is True
     assert body["anomaly_detection"]["anomaly_score"] > 0.5
+
+
+def test_virtual_meter_sequential_step_endpoints_and_min_window() -> None:
+    client.delete("/api/v1/virtual-meter/readings")
+    base_ts = datetime(2026, 12, 18, 11, 0, 0, tzinfo=timezone.utc)
+
+    # Fewer than 10 readings should be rejected on step endpoints with clear minimum window message
+    for i in range(4):
+        ts = (base_ts + timedelta(seconds=i * 2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        client.post("/api/v1/virtual-meter/readings", json=_sample_reading(ts, 500.0, ac_on=False))
+
+    too_few = client.post("/api/v1/virtual-meter/analyze/forecasting", json={"building_category": "Residential"})
+    assert too_few.status_code == 422
+    assert "Minimum window of 10" in too_few.json()["detail"]
+
+    health = client.get("/api/v1/virtual-meter/health").json()
+    assert health["min_window_readings"] == 10
+    assert health["stored_readings"] == 4
+
+    # Top up to >= 10 readings with a final spike reading
+    for i in range(4, 11):
+        ts = (base_ts + timedelta(seconds=i * 2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        power = 3450.0 if i == 10 else 480.0
+        client.post("/api/v1/virtual-meter/readings", json=_sample_reading(ts, power, ac_on=(i == 10)))
+
+    s1 = client.post("/api/v1/virtual-meter/analyze/forecasting", json={"building_category": "Residential"})
+    assert s1.status_code == 200
+    d1 = s1.json()
+    assert d1["step"] == "forecasting"
+    assert d1["readings_count"] == 11
+    assert len(d1["result"]["points"]) == 24
+
+    s2 = client.post("/api/v1/virtual-meter/analyze/nilm", json={"building_category": "Residential"})
+    assert s2.status_code == 200
+    d2 = s2.json()
+    assert d2["step"] == "nilm"
+    assert len(d2["result"]["comparison"]) == 3
+
+    s3 = client.post("/api/v1/virtual-meter/analyze/anomaly", json={"building_category": "Residential"})
+    assert s3.status_code == 200
+    d3 = s3.json()
+    assert d3["step"] == "anomaly"
+    assert d3["result"]["anomaly_detected"] is True
+
+    bad_step = client.post("/api/v1/virtual-meter/analyze/unknown", json={"building_category": "Residential"})
+    assert bad_step.status_code == 422
